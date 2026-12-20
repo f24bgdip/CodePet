@@ -178,6 +178,19 @@
           <div class="room-actions">
             <button
               class="header-icon-btn"
+              id="btn-chat-find"
+              type="button"
+              aria-label="현재 채팅에서 검색"
+              title="현재 채팅에서 검색 (Ctrl+F)"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="7" cy="7" r="4" />
+                <path d="m10 10 3 3" />
+              </svg>
+            </button>
+            <button
+              class="header-icon-btn"
               id="btn-side-panel"
               type="button"
               aria-label="작업 패널"
@@ -230,6 +243,22 @@
             </details>
           </div>
         </header>
+
+        <div class="chat-find-bar" id="chat-find-bar" hidden>
+          <input
+            class="chat-find-input"
+            id="chat-find-input"
+            type="search"
+            aria-label="현재 채팅에서 검색"
+            placeholder="현재 채팅에서 검색"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <span class="chat-find-count" id="chat-find-count" aria-live="polite">0 / 0</span>
+          <button class="chat-find-action" id="chat-find-prev" type="button" aria-label="이전 일치 항목" title="이전 (Shift+Enter)">↑</button>
+          <button class="chat-find-action" id="chat-find-next" type="button" aria-label="다음 일치 항목" title="다음 (Enter)">↓</button>
+          <button class="chat-find-action" id="chat-find-close" type="button" aria-label="검색 닫기" title="닫기 (Esc)">×</button>
+        </div>
 
         <div class="store-warning is-error" id="store-status" hidden>
           <span role="alert" id="store-status-message"></span>

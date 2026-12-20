@@ -169,4 +169,11 @@ test("검색 UI는 preload, 디바운스, 안전한 강조 렌더링과 연결�
   assert.match(renderer, /button\.addEventListener\("click", \(\) => selectSession\(result\.sessionId\)\)/);
   assert.match(renderer, /previousSessionId !== activeSessionId[\s\S]*?resetSessionSearchState\(\)/);
   assert.match(css, /\.session-search-result-snippet mark/);
+
+  assert.match(html, /id="btn-chat-find"/);
+  assert.match(html, /id="chat-find-input"/);
+  assert.match(renderer, /chatFindInput\.addEventListener\("input"/);
+  assert.match(renderer, /setActiveChatFindMatch\(chatFindIndex \+ 1\)/);
+  assert.match(renderer, /chatFindMatches\[chatFindIndex\]\.scrollIntoView/);
+  assert.match(css, /\.bubble mark\.chat-find-match\.is-active/);
 });

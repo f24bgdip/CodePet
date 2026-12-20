@@ -2144,4 +2144,13 @@
   "파일 목록으로": ["Back to files", "ファイル一覧へ", "返回文件列表", "返回檔案清單"],
   "요청을 처리하지 못했어요.": ["Could not complete the request.", "リクエストを処理できませんでした。", "无法处理请求。", "無法處理要求。"],
   "해제": ["Clear", "解除", "清除", "清除"],
+  // 채팅 내 검색
+  "현재 채팅에서 검색": ["Search in this chat", "現在のチャット内を検索", "在当前聊天中搜索", "在目前聊天中搜尋"],
+  "현재 채팅에서 검색 (Ctrl+F)": ["Search in this chat (Ctrl+F)", "現在のチャット内を検索 (Ctrl+F)", "在当前聊天中搜索 (Ctrl+F)", "在目前聊天中搜尋 (Ctrl+F)"],
+  "이전 일치 항목": ["Previous match", "前の一致項目", "上一个匹配项", "上一個相符項目"],
+  "이전 (Shift+Enter)": ["Previous (Shift+Enter)", "前へ (Shift+Enter)", "上一个 (Shift+Enter)", "上一個 (Shift+Enter)"],
+  "다음 일치 항목": ["Next match", "次の一致項目", "下一个匹配项", "下一個相符項目"],
+  "다음 (Enter)": ["Next (Enter)", "次へ (Enter)", "下一个 (Enter)", "下一個 (Enter)"],
+  "검색 닫기": ["Close search", "検索を閉じる", "关闭搜索", "關閉搜尋"],
+  "닫기 (Esc)": ["Close (Esc)", "閉じる (Esc)", "关闭 (Esc)", "關閉 (Esc)"],
 });
