@@ -72,22 +72,24 @@ function createWorkspaceFiles(workspace) {
   async function list(id) {
     const { file } = await resolve(id, true);
     const entries = [];
-    let truncated = false;
     const folder = await fs.promises.opendir(file);
     for await (const entry of folder) {
       if (!isWorkspaceEntry(entry)) continue;
+      entries.push(entry);
+    }
+    entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name));
+    const truncated = entries.length > LIST_LIMIT;
+    const visibleEntries = entries.slice(0, LIST_LIMIT);
+    const result = [];
+    for (const entry of visibleEntries) {
       const entryPath = path.join(file, entry.name);
-      if (entries.length >= LIST_LIMIT || (!ids.has(entryPath) && handles.size >= HANDLE_LIMIT)) {
-        truncated = true;
-        break;
-      }
+      if (!ids.has(entryPath) && handles.size >= HANDLE_LIMIT) return { entries: result, truncated: true };
       const entryId = ids.get(entryPath) || randomUUID();
       ids.set(entryPath, entryId);
       handles.set(entryId, { file: entryPath, directory: entry.isDirectory() });
-      entries.push({ id: entryId, name: entry.name, directory: entry.isDirectory() });
+      result.push({ id: entryId, name: entry.name, directory: entry.isDirectory() });
     }
-    entries.sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
-    return { entries, truncated };
+    return { entries: result, truncated };
   }
 
   async function search(query, isActive = () => true) {

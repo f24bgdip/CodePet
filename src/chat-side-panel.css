@@ -4,8 +4,8 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  flex: 0 1 auto;
-  max-height: 46%;
+  flex: 0 1 var(--file-list-height, 46%);
+  max-height: var(--file-list-height, 46%);
   min-height: 0;
   overflow-y: auto;
   display: flex;
@@ -13,10 +13,20 @@
   gap: 1px;
 }
 
+/* The scroll and height limit belongs only to the top-level list. Let expanded
+   directories size to their contents so descendants don't get flex-shrunk. */
+.files-tree ul,
+#side-tab-files > ul ul {
+  flex: none;
+  max-height: none;
+  min-height: auto;
+  overflow: visible;
+}
+
 .files-tree:last-child,
 #side-tab-files > ul:last-child,
 .files-tree:has(~ .file-preview:empty),
-#side-tab-files > ul:has(+ .file-preview:empty) {
+#side-tab-files > ul:has(~ .file-preview:empty) {
   max-height: none;
   flex: 1 1 auto;
 }
@@ -40,12 +50,17 @@
   display: none;
 }
 
+#side-tab-files li {
+  flex: none;
+}
+
 .file-node,
 .file-item,
 .file-row,
 .file-tree-row {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 6px;
   min-height: 26px;
   padding: 2px 6px;
@@ -128,6 +143,38 @@
 
 .file-preview:empty,
 .file-preview[hidden] {
+  display: none;
+}
+
+.file-list-resizer {
+  position: relative;
+  flex: none;
+  height: 8px;
+  margin-block: -5px;
+  z-index: 2;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.file-list-resizer::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: transparent;
+}
+
+.file-list-resizer:hover::before,
+.file-list-resizer:focus-visible::before,
+#side-tab-files.is-file-list-resizing .file-list-resizer::before {
+  background: var(--line-strong);
+}
+
+.file-list-resizer[hidden] {
   display: none;
 }
 

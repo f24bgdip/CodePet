@@ -2524,8 +2524,66 @@ function mountWorkspaceFiles(panel, sessionId) {
   const results = workspaceControl("ul", "files-tree file-search-results");
   results.hidden = true;
   results.setAttribute("aria-label", uiText("검색"));
+  const listResizer = workspaceControl("div", "file-list-resizer");
+  listResizer.setAttribute("role", "separator");
+  listResizer.setAttribute("aria-orientation", "horizontal");
+  listResizer.setAttribute("aria-label", uiText("파일 목록과 미리보기 크기 조절"));
+  listResizer.title = uiText("드래그해서 목록 높이 조절 · 더블클릭하면 기본 크기");
+  listResizer.tabIndex = 0;
+  listResizer.hidden = true;
   const preview = workspaceControl("div", "file-preview");
-  panel.append(searchBar, tree, results, preview);
+  panel.append(searchBar, tree, results, listResizer, preview);
+  const listSizeKey = "codepet.chat.fileListHeight";
+  const savedListHeight = Number(localStorage.getItem(listSizeKey));
+  const activeList = () => results.hidden ? tree : results;
+  const applyListHeight = (value, persist = true) => {
+    const list = activeList();
+    const panelHeight = panel.clientHeight || 500;
+    const minimumHeight = Math.min(180, Math.round(panelHeight * 0.45));
+    const height = Math.max(minimumHeight, Math.min(Math.round(panelHeight * 0.85), Math.round(value)));
+    panel.style.setProperty("--file-list-height", `${height}px`);
+    listResizer.setAttribute("aria-valuemin", String(minimumHeight));
+    listResizer.setAttribute("aria-valuemax", String(Math.round(panelHeight * 0.85)));
+    listResizer.setAttribute("aria-valuenow", String(height));
+    if (persist) localStorage.setItem(listSizeKey, String(height));
+  };
+  if (Number.isFinite(savedListHeight) && savedListHeight > 0) applyListHeight(savedListHeight, false);
+  let resizePointer = null;
+  listResizer.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || resizePointer !== null) return;
+    event.preventDefault();
+    resizePointer = event.pointerId;
+    listResizer.setPointerCapture(event.pointerId);
+    panel.classList.add("is-file-list-resizing");
+  });
+  const finishListResize = (event) => {
+    if (resizePointer !== event.pointerId) return;
+    if (listResizer.hasPointerCapture(event.pointerId)) listResizer.releasePointerCapture(event.pointerId);
+    applyListHeight(activeList().getBoundingClientRect().height);
+    resizePointer = null;
+    panel.classList.remove("is-file-list-resizing");
+  };
+  window.addEventListener("pointermove", (event) => {
+    if (resizePointer !== event.pointerId) return;
+    if (event.buttons === 0) { finishListResize(event); return; }
+    applyListHeight(event.clientY - activeList().getBoundingClientRect().top, false);
+  });
+  window.addEventListener("pointerup", finishListResize);
+  window.addEventListener("pointercancel", finishListResize);
+  listResizer.addEventListener("dblclick", () => {
+    panel.style.removeProperty("--file-list-height");
+    localStorage.removeItem(listSizeKey);
+  });
+  listResizer.addEventListener("keydown", (event) => {
+    if (event.key === "Home") {
+      panel.style.removeProperty("--file-list-height");
+      localStorage.removeItem(listSizeKey);
+    } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      const delta = event.shiftKey ? 64 : 16;
+      applyListHeight(activeList().getBoundingClientRect().height + (event.key === "ArrowUp" ? delta : -delta));
+    } else return;
+    event.preventDefault();
+  });
   let selected;
   let searchingText = false;
   const updatePlaceholder = () => {
@@ -2583,6 +2641,8 @@ function mountWorkspaceFiles(panel, sessionId) {
         },
       });
     }
+    listResizer.hidden = false;
+    applyListHeight(activeList().getBoundingClientRect().height, false);
   }
 
   function scrollPreviewToMark(content, mark) {
@@ -2697,6 +2757,7 @@ function mountWorkspaceFiles(panel, sessionId) {
     selected = null;
     request++;
     preview.replaceChildren();
+    listResizer.hidden = true;
     tree.hidden = Boolean(query);
     results.hidden = !query;
     const textMode = searchingText;
