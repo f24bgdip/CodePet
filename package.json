@@ -2,7 +2,7 @@
   "name": "code-pet",
   "version": "1.8.29",
   "private": false,
-  "description": "Multi-provider desktop companion for Codex, Antigravity, Claude, and local models.",
+  "description": "Multi-provider desktop companion for Codex, Claude, GitHub Copilot, Antigravity, and local models.",
   "desktopName": "CodePet.desktop",
   "main": "src/main.js",
   "license": "MIT",
@@ -112,7 +112,7 @@
         "!node_modules/node-pty/prebuilds/{win32,darwin}-*/**"
       ],
       "category": "Utility",
-      "synopsis": "Desktop companion for Codex, Antigravity, Claude, and local models",
+      "synopsis": "Desktop companion for Codex, Claude, GitHub Copilot, Antigravity, and local models",
       "syncDesktopName": true,
       "target": [
         "AppImage"

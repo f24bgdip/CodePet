@@ -4,7 +4,7 @@
 
 [v1.8.29](https://github.com/nokryong/CodePet/releases/tag/v1.8.29) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
-A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
+A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, GitHub Copilot CLI, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
 The desktop app supports Windows, Linux, and macOS. From Android, you can follow and direct the agents running on your PC. The interface is available in Korean, English, Japanese, Simplified Chinese, and Traditional Chinese.
 
@@ -93,7 +93,7 @@ If AGY needs you to sign in, CodePet keeps the browser closed, shows the error i
 
 ## Agent chat room
 
-Install and sign in to the CLIs you want to use: `codex`, `claude`, or `agy`. If an agent is unavailable, open **Settings → Agents** and run **Environment diagnostics** or **Detect CLIs again**.
+Install and sign in to the CLIs you want to use: `codex`, `claude`, `copilot`, or `agy`. If an agent is unavailable, open **Settings → Agents** and run **Environment diagnostics** or **Detect CLIs again**.
 
 **Antigravity: the IDE and `agy` CLI are separate.** Agent chat requires the CLI even if the IDE is installed.
 
@@ -106,7 +106,7 @@ Install and sign in to the CLIs you want to use: `codex`, `claude`, or `agy`. If
 - **Codex continuity:** Chat keeps its own persistent Codex sessions, separate from Codex Desktop, and resumes them across turns and restarts. Existing linked histories are copied on first use; originals remain untouched. Chat notifications open the corresponding CodePet conversation.
 - **History:** Open the latest messages first, up to 50 at a time. New messages appear at the bottom; scroll upward to load older messages while keeping your reading position.
 - **Shared traces:** Agents can look up another participant's commands, tool inputs, results, and errors in the same chat, including work in progress. Records are compressed and read in pages, without size-based truncation or automatic expiry. Available detail depends on the CLI.
-- **Mentions:** Choose a signed-in CLI in Settings as the main agent for new threads. Use Add agent to invite other CLIs, saved accounts, local models or API models. Messages without a mention go to the main agent. Use `@all` to reach all enabled participants at once, or click a name or type a mention to address one. In narrow windows, use the compact avatars or `+N` to edit participants or insert mentions. Agents can hand off work to multiple participants concurrently—including from mid-run progress messages without duplicate triggers—and delivery or queue status appears below the calling message.
+- **Mentions:** Choose a signed-in CLI in Settings as the main agent for new threads. Use Add agent to invite other CLIs, saved accounts, local models or API models. In **Settings → General → Notifications and input**, set **Recipients when there are no mentions** to **Main agent only** (the default) or **All enabled participants**. Use `@all` to reach all enabled participants at once, or click a name or type a mention to address one. In narrow windows, use the compact avatars or `+N` to edit participants or insert mentions. Agents can hand off work to multiple participants concurrently—including from mid-run progress messages without duplicate triggers—and delivery or queue status appears below the calling message.
 - **Competition mode (opt-in):** When you explicitly start a competition in a Git workspace, 2–4 chosen agents solve the same prompt in separate Git worktrees. Review diffs side by side, see automatic conflict checks, and apply only the candidate you choose to your workspace.
 - **Turn control:** View active participants and queued turns, cancel individual turns, interject, or stop responses.
 - To choose a **skill**, type `$` to browse skills installed for Codex, Claude Code, and Antigravity, or enter `$skill-name` directly. The recipient gets the selected skill’s instructions. Any required tools still depend on its CLI and the thread’s permissions.
@@ -129,6 +129,8 @@ Choose a folder and permission mode for each thread.
 In **Settings → Agents → Local models**, enter the base URL of your local OpenAI-compatible server, such as `http://localhost:11434/v1` for Ollama or `http://localhost:1234/v1` for LM Studio. Check the connection and select the models to register together. You can also enter a model ID manually. Use **Add agent** to invite a model to a room. If the server address or port changes, edit the saved model to continue in the same rooms. Local participants support text chat and small attached text files.
 
 Claude uses its configured MCP servers in workspace-write mode. Chat-only and workspace-read modes retain their tool restrictions.
+
+GitHub Copilot supports chat-only, workspace-read, and workspace-write modes. Chat and read modes deny shell and file-edit tools. Write mode permits file edits; shell access requires tool auto-approval.
 
 Tool auto-approval is optional, configured per agent, and available only in workspace-write mode. Enable it only for trusted folders.
 
