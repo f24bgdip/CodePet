@@ -71,6 +71,19 @@ test("이름 있는 링크/기울임/취소선을 인라인 토큰으로 만든�
   assert.equal(tokens[6].text, "삭제");
 });
 
+test("단어 내부의 밑줄은 기울임으로 해석하지 않고 그대로 보존한다", () => {
+  for (const identifier of ["SM_PL_Fence_NA_01_1", "foo_bar_baz", "__init__", "a _ b _ c"]) {
+    assert.deepEqual(tokenizeInline(identifier), [{ type: "text", text: identifier }], identifier);
+  }
+  assert.deepEqual(tokenizeInline("(_a_), _italic text_."), [
+    { type: "text", text: "(" },
+    { type: "italic", text: "a" },
+    { type: "text", text: "), " },
+    { type: "italic", text: "italic text" },
+    { type: "text", text: "." },
+  ]);
+});
+
 test("인라인 코드 안의 마크다운 표시는 추가 해석하지 않는다", () => {
   assert.deepEqual(tokenizeInline("`*기울임 아님* ~~취소 아님~~`"), [{
     type: "code",

@@ -27,7 +27,7 @@
     String.raw`(?<![\p{L}\p{N}_.@:/\\-])(?<webBare>(?:${WEB_START})${WEB_SUFFIX})`,
   ].join("|");
   const INLINE_FORMATS =
-    /\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:|\/(?![/\\]))[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|_(?<italicUnderscore>[^_\n]+)_|(?<mention>@[\p{L}\p{N}_-]+)/u;
+    /\[(?<localLabel>[^\]\n]+)\]\((?=[ \t]*<?(?:[a-z]:[\\/]|file:|\/|\\\\))|<(?<angleTarget>(?:[a-z]:[\\/]|file:|\/(?![/\\]))[^<>\r\n]+)>|(?<bareFile>\bfile:\/\/\/[^\s<>"'`\]]*)|\*\*(?<bold>[^*\n]+)\*\*|~~(?<strike>[^~\n]+)~~|\*(?<italicAsterisk>[^*\n]+)\*|(?<![\p{L}\p{N}_])_(?<italicUnderscore>[^\s_\n](?:[^_\n]*[^\s_\n])?)_(?![\p{L}\p{N}_])|(?<mention>@[\p{L}\p{N}_-]+)/u;
   const BARE_PATH = /(?<![^\s(["'“‘])(?<barePath>(?:[a-z]:[\\/]|\/(?![/\\]))[^\s<>"'`\[\]*]+)/u;
   const INLINE_PATTERN = new RegExp(`${INLINE_CODE.source}|${WEB_LINKS}|${INLINE_FORMATS.source}|${BARE_PATH.source}`, "giu");
 
