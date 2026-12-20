@@ -1,7 +1,31 @@
+const fs = require("node:fs");
 const { t: uiText } = require("../ui-i18n");
 const { version } = require("../../package.json");
 const { textTail } = require("./chat-agent-runner");
+const { sniffImageMime } = require("./chat-attachments");
 const { redactSensitiveText } = require("./chat-run-diagnostics");
+
+function imageBlock(entry, fsApi = fs) {
+  const filePath = typeof entry === "string" ? entry : entry?.path;
+  if (!filePath) return null;
+  try {
+    const content = fsApi.readFileSync(filePath);
+    const mimeType = sniffImageMime(content) || (typeof entry === "object" ? entry?.mime : null);
+    if (!mimeType || !String(mimeType).startsWith("image/")) return null;
+    return { type: "image", data: content.toString("base64"), mimeType };
+  } catch {
+    return null;
+  }
+}
+
+function buildPromptBlocks(text, images = [], fsApi = fs) {
+  const blocks = [{ type: "text", text: String(text) }];
+  for (const entry of images || []) {
+    const block = imageBlock(entry, fsApi);
+    if (block) blocks.push(block);
+  }
+  return blocks;
+}
 
 function deliveryUnknown() {
   const error = new Error(uiText("AGY가 추가 메시지를 수신했는지 확인할 수 없습니다."));
@@ -118,7 +142,10 @@ function createAgyInputSession(io, options = {}) {
       await configure(result);
       active = true;
       promptCount++;
-      const done = request("session/prompt", { sessionId, prompt: [{ type: "text", text: String(prompt) }] }, "prompt");
+      const done = request("session/prompt", {
+        sessionId,
+        prompt: buildPromptBlocks(prompt, options.images, options.fsApi),
+      }, "prompt");
       done.then(finishPrompt, fail);
     })();
     ready.catch(fail);
@@ -231,14 +258,18 @@ function createAgyInputSession(io, options = {}) {
     } else pending.resolve(row.result || {});
   }
 
-  async function steer(value) {
+  async function steer(value, steerOptions = {}) {
     if (!started || closed || typeof value !== "string" || !value.trim()) return false;
     try { await ready; } catch { return false; }
     if (!active || closed) return false;
     promptCount++;
     let result;
+    const images = steerOptions?.images || steerOptions?.imagePaths || [];
     try {
-      result = await request("session/prompt", { sessionId, prompt: [{ type: "text", text: value }] }, "steer");
+      result = await request("session/prompt", {
+        sessionId,
+        prompt: buildPromptBlocks(value, images, options.fsApi),
+      }, "steer");
     } catch (error) {
       finishPrompt(null);
       if ([-32600, -32601, -32602].includes(error.code) || error.code === "STEER_NOT_SENT") return false;

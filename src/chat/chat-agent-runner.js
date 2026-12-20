@@ -594,7 +594,7 @@ function runCliProcess({
   return {
     promise, cancel,
     get canSteer() { return canSteer(); },
-    steer(text) { return canSteer() ? inputSession.steer(text) : false; },
+    steer(text, options) { return canSteer() ? inputSession.steer(text, options) : false; },
   };
 }
 

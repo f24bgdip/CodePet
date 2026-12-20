@@ -264,3 +264,42 @@ test("a resume response for a different native session fails before the prompt i
   assert.equal(f.writes.some(row => row.method === "session/prompt"), false);
   assert.equal(f.failures.length, 1);
 });
+
+test("AGY sends ACP image blocks for initial and steered prompts and skips unreadable files", async t => {
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+  const files = new Map([
+    ["C:/fixture/shot.png", pngBytes],
+    ["C:/fixture/note.txt", Buffer.from("not an image")],
+  ]);
+  const fsApi = {
+    readFileSync(filePath) {
+      if (!files.has(filePath)) throw new Error("ENOENT");
+      return files.get(filePath);
+    },
+  };
+  const f = fixture({
+    fsApi,
+    images: [
+      { path: "C:/fixture/shot.png", mime: "image/png" },
+      { path: "C:/fixture/missing.png", mime: "image/png" },
+      { path: "C:/fixture/note.txt" },
+    ],
+  });
+  t.after(() => f.session.close());
+  const first = await f.boot();
+  assert.deepEqual(first.params.prompt, [
+    { type: "text", text: "Original prompt" },
+    { type: "image", data: pngBytes.toString("base64"), mimeType: "image/png" },
+  ]);
+
+  const steering = f.session.steer("Follow-up", { imagePaths: ["C:/fixture/shot.png"] });
+  await f.flush();
+  const second = f.writes.at(-1);
+  assert.deepEqual(second.params.prompt, [
+    { type: "text", text: "Follow-up" },
+    { type: "image", data: pngBytes.toString("base64"), mimeType: "image/png" },
+  ]);
+  f.reply(first, { stopReason: "end_turn" });
+  f.reply(second, { stopReason: "end_turn" });
+  assert.equal(await steering, true);
+});
