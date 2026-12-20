@@ -4695,6 +4695,30 @@ function renderMessage(message) {
 
   const actions = document.createElement("span");
   actions.className = "message-actions";
+  if (!isUser && typeof message.text === "string" && message.text.length > 0) {
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "message-copy";
+    copyButton.setAttribute("aria-label", uiText("답변 복사"));
+    copyButton.title = uiText("답변 복사");
+    copyButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="9" rx="1.5"></rect><path d="M10.5 3.5V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v7A1.5 1.5 0 0 0 3 11.5h1"></path></svg>';
+    copyButton.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(message.text);
+        copyButton.classList.add("is-copied");
+        copyButton.title = uiText("복사됨");
+        copyButton.setAttribute("aria-label", uiText("답변 복사됨"));
+        window.setTimeout(() => {
+          copyButton.classList.remove("is-copied");
+          copyButton.title = uiText("답변 복사");
+          copyButton.setAttribute("aria-label", uiText("답변 복사"));
+        }, 1400);
+      } catch {
+        copyButton.title = uiText("답변 복사 실패");
+      }
+    });
+    actions.append(copyButton);
+  }
   if (makeReplyExcerpt(message.text)) {
     const replyButton = document.createElement("button");
     replyButton.type = "button";

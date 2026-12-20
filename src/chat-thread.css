@@ -488,7 +488,8 @@
 }
 
 .message-reply,
-.message-fork {
+.message-fork,
+.message-copy {
   flex: none;
   border: none;
   border-radius: 6px;
@@ -510,7 +511,9 @@
 .message:hover .message-reply,
 .message:focus-within .message-reply,
 .message:hover .message-fork,
-.message:focus-within .message-fork {
+.message:focus-within .message-fork,
+.message:hover .message-copy,
+.message:focus-within .message-copy {
   opacity: 1;
   visibility: visible;
 }
@@ -523,6 +526,24 @@
   color: var(--ink);
 }
 
+.message-copy:hover,
+.message-copy:focus-visible,
+.message-copy.is-copied {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+.message-copy svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .message-fork:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -530,7 +551,8 @@
 
 @media (hover: none) {
   .message-reply,
-  .message-fork {
+  .message-fork,
+  .message-copy {
     opacity: 1;
     visibility: visible;
   }
