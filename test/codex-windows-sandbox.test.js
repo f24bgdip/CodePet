@@ -44,6 +44,33 @@ test("reparse points are rejected before copying protected sandbox state", t => 
   assert.throws(() => state.prepare(f.home, f.source), /실제 폴더/);
   assert.equal(f.calls.length, 0);
 });
+test("sandbox sync reports access-denied failures with actionable guidance and preserves stderr", t => {
+  const f = fixture(t); f.seed();
+  const state = new CodexWindowsSandboxState({ platform: "win32", run: () => {
+    const error = new Error("PowerShell failed");
+    error.stderr = Buffer.from("Get-Acl : Access is denied.\r\n");
+    throw error;
+  } });
+  assert.throws(() => state.prepare(f.home, f.source), error => {
+    assert.match(error.message, /\.codex\\\.sandbox/);
+    assert.match(error.cause.stderr.toString(), /Access is denied/);
+    return true;
+  });
+});
+test("Codex provisions an isolated sandbox when the protected source marker cannot be copied", async t => {
+  const f = fixture(t); f.seed();
+  let initializedHome;
+  const state = new CodexWindowsSandboxState({ platform: "win32", run: () => {
+    const error = new Error("PowerShell failed");
+    error.stderr = Buffer.from("Get-Acl C:\\Users\\test\\.codex\\.sandbox\\setup_marker.json : Access is denied.\\r\\n");
+    throw error;
+  }, bootstrap: input => {
+    initializedHome = input.env.CODEX_HOME;
+    return { promise: Promise.resolve({ ok: true, text: "CODEPET_SANDBOX_READY" }) };
+  } });
+  await state.ensure(f.home, f.source, { commandPath: "codex" }, "workspace", ":read-only", {});
+  assert.equal(initializedHome, f.home);
+});
 test("fresh Windows homes initialize the canonical sandbox once before syncing participants", async t => {
   const f = fixture(t); let initializations = 0;
   const state = new CodexWindowsSandboxState({ platform: "win32", run: f.run, bootstrap: input => {

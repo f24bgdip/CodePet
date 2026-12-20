@@ -88,7 +88,16 @@ class CodexWindowsSandboxState {
     if (env.CODEX_WINDOWS_REGISTERED_CORE !== "1") {
       const hasMachineState = () => STATE_FILES.every(name => fs.existsSync(path.join(source, name)));
       if (!hasMachineState()) await this.verify(source, record, cwd, ":read-only", env);
-      if (hasMachineState()) this.prepare(home, source);
+      if (hasMachineState()) {
+        try { this.prepare(home, source); }
+        catch (error) {
+          const detail = Buffer.isBuffer(error.cause?.stderr) ? error.cause.stderr.toString("utf8")
+            : typeof error.cause?.stderr === "string" ? error.cause.stderr : "";
+          // Codex can provision the isolated home itself. Do not try to bypass
+          // ACLs on the user's protected setup marker just to clone that state.
+          if (!/setup_marker\.json/i.test(detail) || !/access (?:is )?denied|unauthorized/i.test(detail)) throw error;
+        }
+      }
     }
     // Legacy credential files do not establish that the CLI can actually start
     // a command in the participant's isolated home.
@@ -127,7 +136,12 @@ class CodexWindowsSandboxState {
           CODEPET_SANDBOX_SOURCE: sourceRoot, CODEPET_SANDBOX_TARGET: targetRoot },
       });
     } catch (cause) {
-      throw new Error(uiText("Codex의 Windows 샌드박스 상태를 동기화하지 못했습니다. 실행 중인 Codex 작업을 마친 뒤 다시 시도해 주세요."), { cause });
+      const detail = Buffer.isBuffer(cause.stderr) ? cause.stderr.toString("utf8").trim()
+        : typeof cause.stderr === "string" ? cause.stderr.trim() : "";
+      const message = /access (?:is )?denied|unauthorized|拒绝访问|アクセスが拒否/i.test(detail)
+        ? uiText("Codex의 Windows 샌드박스 상태에 접근할 수 없습니다. Codex를 완전히 종료한 뒤에도 계속되면 .codex\\.sandbox 파일 권한을 확인해 주세요.")
+        : uiText("Codex의 Windows 샌드박스 상태를 동기화하지 못했습니다. 실행 중인 Codex 작업을 마친 뒤 다시 시도해 주세요.");
+      throw new Error(message, { cause });
     }
     if (sourceStamp !== stamp(sourceRoot)) throw new Error(uiText("Windows 샌드박스 초기화가 진행 중입니다. 잠시 후 다시 시도해 주세요."));
     this.cache.set(targetRoot, `${sourceRoot}|${sourceStamp}|${stamp(targetRoot)}`);
