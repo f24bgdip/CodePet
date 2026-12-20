@@ -26,6 +26,11 @@ function provider(id, overrides = {}) {
       "workspace-read": { supported: true, enforcement: "sandbox" },
       "workspace-write": { supported: true, enforcement: "sandbox" },
     },
+    copilot: {
+      chat: { supported: true, enforcement: "tool-policy" },
+      "workspace-read": { supported: true, enforcement: "tool-policy" },
+      "workspace-write": { supported: true, enforcement: "tool-policy" },
+    },
   }[id];
   return { id, name: id, status: "cli", permissions, catalogStatus: "ready",
     modelOptions: ["fixture", "fable", "gpt-5.3-codex", "x"]
@@ -59,7 +64,7 @@ test("AGY mid-turn input uses sandboxed ACP and only the requested workspace and
   assert.equal(chat.promptTransport, "protocol");
   assert.deepEqual(chat.argv, ["acp", "--stdio", "--sandbox"]);
   const write = build("agy", { ...config, permissionMode: "workspace-write", autoApprove: true,
-    attachments: [{ id: "a1", kind: "image", size: 200 }] });
+    attachments: [{ id: "a1", kind: "binary", size: 200 }] });
   assert.deepEqual(write.argv, ["acp", "--stdio", "--sandbox", "--add-dir", WORKSPACE,
     "--dangerously-skip-permissions", "--add-dir", ATTACH_DIR]);
   const read = build("agy", { ...config, permissionMode: "workspace-read" });
@@ -125,6 +130,42 @@ for (const id of ["codex", "claude", "agy"]) test(`${id} resumes only an exact n
   for (const cliSessionId of ["--last", "../other", "id & echo unsafe", {}]) {
     assert.equal(build(id, { cliSessionId }).ok, false);
   }
+});
+
+test("Copilot는 권한 모드별로 워크스페이스와 도구를 제한한다", () => {
+  const result = build("copilot");
+  assert.equal(result.ok, true);
+  assert.equal(result.cwd, CHAT_CWD);
+  assert.equal(result.promptTransport, "prompt");
+  assert.deepEqual(result.argv, [
+    "--output-format",
+    "text",
+    "--deny-tool",
+    "shell",
+    "--deny-tool",
+    "write",
+  ]);
+  assert.equal(result.enforcement, "tool-policy");
+
+  const read = build("copilot", { permissionMode: "workspace-read", workspace: WORKSPACE });
+  assert.equal(read.ok, true);
+  assert.equal(read.cwd, WORKSPACE);
+  assert.ok(read.argv.includes("--add-dir"));
+  assert.ok(read.argv.includes("shell"));
+  assert.ok(read.argv.includes("write"));
+  assert.ok(!read.argv.includes("--allow-tool"));
+
+  const write = build("copilot", { permissionMode: "workspace-write", workspace: WORKSPACE });
+  assert.equal(write.ok, true);
+  assert.equal(write.cwd, WORKSPACE);
+  assert.ok(write.argv.includes("--allow-tool"));
+  assert.equal(write.argv[write.argv.indexOf("--allow-tool") + 1], "write");
+  assert.ok(write.argv.includes("--deny-tool"));
+
+  const approved = build("copilot", { permissionMode: "workspace-write", workspace: WORKSPACE, autoApprove: true });
+  assert.equal(approved.ok, true);
+  assert.ok(approved.argv.includes("shell"));
+  assert.ok(!approved.argv.includes("--deny-tool"));
 });
 
 test("claude chat 모드: 도구 전면 차단 + strict mcp + stream-json", () => {
@@ -371,4 +412,22 @@ test("인라인 한도보다 큰 텍스트는 인라인되지 않는다", () => 
   };
   const result = build("claude", { attachments: [bigText] });
   assert.equal(result.deliveries[0].method, "unsupported");
+});
+
+test("agy ACP (>= 1.5.0) sends images as native-image in chat and workspace modes", () => {
+  const image = { id: "a1", name: "shot.png", fileName: "stored-shot.png", mime: "image/png", size: 100, kind: "image", path: "C:\\p\\a1.png" };
+  for (const permissionMode of ["chat", "workspace-read", "workspace-write"]) {
+    const result = build("agy", {
+      provider: provider("agy", { version: "1.5.30" }),
+      permissionMode,
+      workspace: permissionMode === "chat" ? null : WORKSPACE,
+      attachmentsDir: ATTACH_DIR,
+      attachments: [image],
+    });
+    assert.equal(result.ok, true, permissionMode);
+    assert.equal(result.promptTransport, "protocol", permissionMode);
+    assert.equal(typeof result.createInputSession, "function", permissionMode);
+    assert.deepEqual(result.deliveries, [{ id: image.id, method: "native-image" }], permissionMode);
+    assert.ok(!result.argv.includes(ATTACH_DIR), permissionMode);
+  }
 });

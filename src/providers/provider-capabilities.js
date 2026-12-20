@@ -268,12 +268,16 @@ function createCapabilityService(options = {}) {
     }
   }
 
-  function resolveCommandPath(def) {
-    return resolveProviderCommand(def.id, async () => {
+  async function resolveCommandPath(def) {
+    const found = await resolveProviderCommand(def.id, async () => {
       const finder = platform === "win32" ? "where.exe" : "which";
       const result = await runCommand(finder, [def.command], { timeoutMs: PROBE_TIMEOUT_MS });
       return result.ok ? result.stdout : "";
     }, { platform, env, home, fsApi });
+    if (def.id === "copilot" && found && /(?:^|[\\/])copilot-shim[\\/]/i.test(found)) {
+      return null;
+    }
+    return found;
   }
 
   async function probeVersion(def, commandPath, needsShell) {

@@ -291,7 +291,7 @@ function runCliProcess({
       resolve(result);
     };
 
-    if (!["stdin", "argv", "file", "protocol"].includes(promptTransport)
+    if (!["stdin", "argv", "prompt", "file", "protocol"].includes(promptTransport)
       || (promptTransport === "protocol" && typeof createInputSession !== "function")) {
       finish({ ok: false, error: uiText`알 수 없는 프롬프트 전달 방식: ${promptTransport}` });
       return;
@@ -303,6 +303,8 @@ function runCliProcess({
     const executionArgv = [...argv];
     if (promptTransport === "argv") {
       executionArgv.push("--print", compactArgvPrompt(prompt));
+    } else if (promptTransport === "prompt") {
+      executionArgv.push("-p", compactArgvPrompt(prompt));
     } else if (promptTransport === "file") {
       if (!/^--[a-z0-9-]+$/i.test(String(promptFileFlag || ""))) {
         finish({ ok: false, error: uiText("프롬프트 파일 플래그가 올바르지 않습니다.") });

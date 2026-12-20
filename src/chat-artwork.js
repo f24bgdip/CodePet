@@ -10,9 +10,9 @@
   });
   const folders = Object.freeze({
     ...Object.fromEntries(Object.keys(characterNames).map(id => [id, id])),
-    codex: "gpt", agy: "gemini",
+    codex: "gpt", agy: "gemini", copilot: "claude",
   });
-  const avatarFolders = Object.freeze(Object.values(folders));
+  const avatarFolders = Object.freeze([...new Set(Object.values(folders))]);
   function isCharacter(value) {
     return typeof value === "string" && Object.hasOwn(characterNames, value);
   }

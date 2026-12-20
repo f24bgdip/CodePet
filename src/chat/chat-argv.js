@@ -132,7 +132,25 @@ function agyArgv({ permissionMode, workspace, model, effort, attachmentsDir, has
   return argv;
 }
 
-function buildDeliveries({ providerId, permissionMode, attachments }) {
+function copilotArgv({ permissionMode, workspace, model, autoApprove }) {
+  const argv = ["--output-format", "text"];
+  if (model) argv.push("--model", model);
+  if (permissionMode === "chat") {
+    argv.push("--deny-tool", "shell", "--deny-tool", "write");
+    return argv;
+  }
+  argv.push("--add-dir", workspace);
+  if (permissionMode === "workspace-read") {
+    argv.push("--deny-tool", "shell", "--deny-tool", "write");
+    return argv;
+  }
+  argv.push("--allow-tool", "write");
+  if (autoApprove) argv.push("--allow-tool", "shell");
+  else argv.push("--deny-tool", "shell");
+  return argv;
+}
+
+function buildDeliveries({ providerId, permissionMode, attachments, liveInput = false }) {
   return attachments.map((attachment) => {
     const kind = attachmentKind(attachment);
     if (providerId === "codex") {
@@ -150,6 +168,7 @@ function buildDeliveries({ providerId, permissionMode, attachments }) {
       return { id: attachment.id, method: "path" };
     }
     if (providerId === "agy") {
+      if (liveInput && kind === "image") return { id: attachment.id, method: "native-image" };
       // 채팅 전용 모드에서는 작은 텍스트만 인라인하고, workspace에서는 첨부 경로를 전달합니다.
       if (permissionMode === "chat") {
         if (canInline(attachment)) return { id: attachment.id, method: "inline" };
@@ -214,18 +233,18 @@ function buildAgentInvocation(input = {}) {
   if (invalidSelection) return { ok: false, error: invalidSelection };
   const fastOption = fastModeOption(provider, normalizedModel);
 
+  const liveInput = supportsLiveInput(provider);
   const deliveries = buildDeliveries({
     providerId: provider.id,
     permissionMode,
     attachments,
+    liveInput,
   });
-  const imagePaths = attachments
-    .filter((attachment, index) => deliveries[index].method === "native-image")
-    .map((attachment) => attachment.path);
+  const imageAttachments = attachments.filter((attachment, index) => deliveries[index].method === "native-image");
+  const imagePaths = imageAttachments.map((attachment) => attachment.path);
   const hasPathDeliveries = deliveries.some((delivery) => delivery.method === "path");
 
   let argv, createInputSession;
-  const liveInput = supportsLiveInput(provider);
   const cwd = permissionMode === "chat" ? chatCwd : workspace;
   if (provider.id === "claude") {
     argv = claudeArgv({
@@ -268,9 +287,21 @@ function buildAgentInvocation(input = {}) {
     });
     if (liveInput) {
       createInputSession = io => createAgyInputSession(io, {
-        cwd, permissionMode, model: normalizedModel, effort: normalizedEffort, cliSessionId,
+        cwd,
+        permissionMode,
+        model: normalizedModel,
+        effort: normalizedEffort,
+        cliSessionId,
+        images: imageAttachments.map(({ path, mime }) => ({ path, mime })),
       });
     }
+  } else if (provider.id === "copilot") {
+    argv = copilotArgv({
+      permissionMode,
+      workspace,
+      model: normalizedModel === "default" ? null : normalizedModel,
+      autoApprove,
+    });
   } else {
     return { ok: false, error: uiText`지원하지 않는 채팅 provider: ${provider.id}` };
   }
@@ -285,7 +316,7 @@ function buildAgentInvocation(input = {}) {
     argv: assertSafeArgv(argv, { autoApprove }),
     cwd,
     stdinPrompt: provider.id !== "agy" || liveInput,
-    promptTransport: liveInput ? "protocol" : provider.id === "agy" ? "argv" : "stdin",
+    promptTransport: liveInput ? "protocol" : provider.id === "agy" ? "argv" : provider.id === "copilot" ? "prompt" : "stdin",
     ...(createInputSession && { createInputSession }),
     deliveries,
     ...(fastOption && fastMode === true ? { fastMode: true } : {}),

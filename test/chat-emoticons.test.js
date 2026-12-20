@@ -145,3 +145,20 @@ test("각 서비스는 자기 캐릭터에 있는 이모티콘만 안내하고 �
   assert.deepEqual(emoticonPromptRules("grok"), []);
   assert.deepEqual(extractEmoticons("[[CODEPET_EMOTE:검토완료]]", 1, "grok").emoticons, []);
 });
+
+test("copilot은 캐릭터 목록에 추가하지 않고 claude 폴더로 폴백한다", () => {
+  assert.equal(artwork.isCharacter("copilot"), false);
+  assert.equal(artwork.characterFor("copilot"), "copilot");
+  assert.equal(artwork.characterFor("copilot", undefined, "pepper"), "pepper");
+  assert.equal(artwork.emoticonFolder("copilot"), "claude");
+  assert.deepEqual(artwork.avatarArtwork("copilot"), { src: "./chat-assets/claude.png" });
+  assert.equal(new Set(artwork.avatarFolders).size, artwork.avatarFolders.length);
+
+  assert.deepEqual(availableEmoticonKeys("copilot"), EMOTICON_KEYS);
+  const rules = emoticonPromptRules("copilot").join("\n");
+  assert.ok(rules.includes("주인님="));
+  const extracted = extractEmoticons("[[CODEPET_EMOTE:주인님]]", 1, "copilot");
+  assert.deepEqual(extracted.emoticons, [
+    { key: "주인님", file: "주인님.webp", folder: "claude" },
+  ]);
+});

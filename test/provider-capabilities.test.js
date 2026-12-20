@@ -12,6 +12,7 @@ const {
 const WIN_ENV = {
   LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local",
   ProgramFiles: "C:\\Program Files",
+  APPDATA: "C:\\Users\\u\\AppData\\Roaming",
 };
 
 function makeService({
@@ -61,6 +62,36 @@ test("agy 후보에 공식 Windows 설치 경로가 포함된다", () => {
   assert.ok(candidates.includes(path.win32.join(WIN_ENV.LOCALAPPDATA, "agy", "bin", "agy.exe")));
 });
 
+test("Copilot 후보는 npm 전역 경로를 포함하고 VS Code shim은 실CLI로 인식하지 않는다", () => {
+  const candidates = cliCandidates("copilot", "win32", WIN_ENV, "C:\\Users\\u");
+  assert.ok(candidates.includes(path.win32.join(WIN_ENV.APPDATA, "npm", "copilot.cmd")));
+  assert.ok(candidates.includes(path.win32.join(WIN_ENV.APPDATA, "npm", "node_modules", "@github", "copilot", "node_modules", "@github", "copilot-win32-x64", "copilot.exe")));
+});
+
+test("npm 전역 Copilot CLI는 공식 후보 경로에서 cli 상태가 된다", async () => {
+  const copilotPath = path.win32.join(WIN_ENV.APPDATA, "npm", "copilot.cmd");
+  const { service } = makeService({
+    files: new Set([copilotPath]),
+    probes: { [copilotPath]: "1.2.3\n" },
+  });
+  const copilot = (await service.discover()).find((record) => record.id === "copilot");
+  assert.equal(copilot.status, "cli");
+  assert.equal(copilot.version, "1.2.3");
+  assert.equal(copilot.permissions.chat.supported, true);
+  assert.equal(copilot.permissions["workspace-read"].supported, true);
+  assert.equal(copilot.permissions["workspace-write"].supported, true);
+});
+
+test("Copilot VS Code shim만 있으면 미설치로 판단한다", async () => {
+  const shim = "C:\\Users\\u\\AppData\\Local\\Programs\\Microsoft VS Code\\bin\\copilot-shim\\copilot.exe";
+  const { service } = makeService({
+    whereResults: { copilot: `${shim}\r\n` },
+  });
+  const copilot = (await service.discover()).find((record) => record.id === "copilot");
+  assert.equal(copilot.status, "absent");
+  assert.ok(copilot.reason.includes("Copilot"));
+});
+
 test("provider 정의에는 고정 모델이나 추론 목록이 없다", () => {
   const { service } = makeService({});
   assert.equal(service.defs.some((def) => def.id === "grok"), false);
@@ -68,6 +99,11 @@ test("provider 정의에는 고정 모델이나 추론 목록이 없다", () => 
     assert.deepEqual(def.models, []);
     assert.deepEqual(def.efforts, []);
   }
+});
+
+test("프로바이더 표시 순서는 Antigravity, Codex, Copilot, Claude이다", () => {
+  const { service } = makeService({});
+  assert.deepEqual(service.defs.map((def) => def.id), ["agy", "codex", "copilot", "claude"]);
 });
 
 test("GUI 흔적 경로는 Antigravity.exe를 가리키지만 실행 후보에는 없다", () => {

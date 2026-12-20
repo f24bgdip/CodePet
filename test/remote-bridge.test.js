@@ -474,6 +474,14 @@ test("v2: agent emoticons become parts with asset urls, and tool steps stream", 
   assert.equal(newHeart.status, 200);
   assert.deepEqual(await oldHeart.arrayBuffer(), await newHeart.arrayBuffer());
 
+  assert.equal(bridge.avatarUrl("copilot"), "v1/assets/avatars/claude.png");
+  const copilotRoom = bridge.roomView({ id: "s1", agents: [{ id: "copilot", providerId: "copilot" }] });
+  assert.equal(copilotRoom.agents[0].avatarUrl, "v1/assets/avatars/claude.png");
+  assert.equal((await call("/" + copilotRoom.agents[0].avatarUrl)).status, 200);
+  const copilotMsg = bridge.publicMessage("s1", { id: "m2", author: "copilot", authorType: "agent", text: "확인\n[[CODEPET_EMOTE:검토완료]]", ts: 2 });
+  assert.match(copilotMsg.emoticons[0].url, /^v1\/assets\/emoticons\/new\/claude\//);
+  assert.equal((await call(`/${copilotMsg.emoticons[0].url}`)).status, 200);
+
   const stream = await call("/v1/events?turnSnapshot=1", { token });
   const pending = readEvents(stream, 6);
   await new Promise(resolve => setTimeout(resolve, 30));
