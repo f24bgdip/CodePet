@@ -2153,4 +2153,8 @@
   "다음 (Enter)": ["Next (Enter)", "次へ (Enter)", "下一个 (Enter)", "下一個 (Enter)"],
   "검색 닫기": ["Close search", "検索を閉じる", "关闭搜索", "關閉搜尋"],
   "닫기 (Esc)": ["Close (Esc)", "閉じる (Esc)", "关闭 (Esc)", "關閉 (Esc)"],
+  // 파일 목록 리사이즈 · Codex Windows 샌드박스 안내
+  "파일 목록과 미리보기 크기 조절": ["Resize file list and preview", "ファイル一覧とプレビューのサイズを調整", "调整文件列表和预览大小", "調整檔案清單和預覽大小"],
+  "드래그해서 목록 높이 조절 · 더블클릭하면 기본 크기": ["Drag to resize list height · Double-click to reset", "ドラッグで一覧の高さを調整 · ダブルクリックでリセット", "拖动可调整列表高度 · 双击可重置", "拖曳可調整清單高度 · 按兩下可重設"],
+  "Codex의 Windows 샌드박스 상태에 접근할 수 없습니다. Codex를 완전히 종료한 뒤에도 계속되면 .codex\\.sandbox 파일 권한을 확인해 주세요.": ["Could not access Codex's Windows sandbox state. If it continues after fully closing Codex, check the .codex\\.sandbox file permissions.", "Codex の Windows サンドボックス状態にアクセスできません。Codex を完全に終了しても続く場合は、.codex\\.sandbox ファイルの権限を確認してください。", "无法访问 Codex 的 Windows 沙箱状态。完全关闭 Codex 后仍然出现时，请检查 .codex\\.sandbox 文件权限。", "無法存取 Codex 的 Windows 沙箱狀態。完全關閉 Codex 後仍持續發生時，請檢查 .codex\\.sandbox 檔案權限。"],
 });
