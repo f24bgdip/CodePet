@@ -70,11 +70,11 @@ test("tool auto-approval is opt-in for new local writable threads and preserves 
   assert.equal(store.readMeta(sessionId).agents.claude.autoApprove, true);
 });
 
-test("new threads use one default CLI, membership and main changes stay with the thread and its forks", async t => {
+test("new threads start with every available CLI, membership and main changes stay with the thread and its forks", async t => {
   const { invoke, store, settings, defs, feature } = fixture(t);
   defs[2].authStatus = "unauthenticated";
   const { activeSessionId: sessionId, session } = await invoke("state");
-  assert.deepEqual(session.agents.map(a => [a.id, a.isMain]), [["codex", true]]);
+  assert.deepEqual(session.agents.map(a => [a.id, a.isMain]), [["claude", false], ["codex", true]]);
   const add = (providerId, profileKey = "") => invoke("agent:add", { sessionId, providerId, profileKey });
   const patch = (agentId, patch) => invoke("agent:configure", { sessionId, agentId, patch });
   const remove = agentId => invoke("agent:remove", { sessionId, agentId });
@@ -82,9 +82,9 @@ test("new threads use one default CLI, membership and main changes stay with the
     [["claude", "cli"], ["codex", "cli"], ["local", "api"], ["local", "local"]]);
   assert.equal((await add("agy")).ok, false);
   assert.equal((await add("codex")).ok, false);
-  assert.equal((await patch("claude", { enabled: true })).ok, false);
+  assert.equal((await patch("claude", { enabled: true })).ok, true);
   assert.equal((await patch("codex", { mention: "클" })).ok, false);
-  assert.equal((await add("claude")).ok, true);
+  assert.equal((await add("claude")).ok, false);
   assert.equal((await add("local", "api")).ok, true);
   const joined = await add("local", "local");
   assert.deepEqual(joined.session.agents.filter(a => a.providerId === "local").map(a => a.mention), ["엑사원", "엑사원-2"]);
@@ -101,7 +101,8 @@ test("new threads use one default CLI, membership and main changes stay with the
   assert.equal(store.readMeta(fork.session.meta.id).agents.codex, undefined);
   settings.main = "agy";
   const next = await invoke("sessions:create");
-  assert.deepEqual(next.session.agents.map(a => a.id), ["agy"]);
+  assert.deepEqual(next.session.agents.map(a => a.id), ["claude", "codex", "agy"]);
+  assert.equal(next.session.agents.find(a => a.isMain).id, "agy");
   const original = await invoke("sessions:select", { sessionId });
   assert.equal(original.session.agents.find(a => a.isMain).id, "claude");
   assert.equal(original.session.agents.length, 4);
@@ -143,7 +144,7 @@ test("CLI choices follow login and visibility, including AGY's model probe, with
   settings.main = "codex";
   assert.deepEqual(await candidates(), ["claude", "codex"]);
   const loaded = await invoke("state");
-  assert.deepEqual(loaded.session.agents.map(a => a.id), ["codex"]);
+  assert.deepEqual(loaded.session.agents.map(a => a.id), ["claude", "codex"]);
   delete defaults.agy;
   const restored = await invoke("sessions:select", { sessionId: first.activeSessionId });
   assert.deepEqual(restored.session.agents.map(a => a.id), ["agy"]);
