@@ -1,4 +1,8 @@
 /* --- 사이드 패널: 파일 트리 · 미리보기 --- */
+:root {
+  --file-list-height: 46%;
+}
+
 .files-tree,
 #side-tab-files > ul {
   list-style: none;

@@ -225,7 +225,136 @@ window.chatApi.onApprovalResolved(({ sessionId, approvalId }) => {
 });
 window.chatApi.onAppearance?.(applyAppearance);
 window.chatApi.onLocalLinkError?.((error) => flashNotice(error));
-window.chatApi.onRemoteResync?.(async () => {
+window.chatApi.onRemoteResync?.// --- 대화 내 검색 ---
+const chatFindButton = document.getElementById("btn-chat-find");
+const chatFindBar = document.getElementById("chat-find-bar");
+const chatFindInput = document.getElementById("chat-find-input");
+const chatFindCount = document.getElementById("chat-find-count");
+const chatFindPrev = document.getElementById("chat-find-prev");
+const chatFindNext = document.getElementById("chat-find-next");
+const chatFindClose = document.getElementById("chat-find-close");
+let chatFindMatches = [];
+let chatFindIndex = -1;
+let chatFindQuery = "";
+
+function clearChatFindHighlights() {
+  for (const mark of [...messageList.querySelectorAll("mark.chat-find-match")]) {
+    mark.replaceWith(document.createTextNode(mark.textContent));
+  }
+  chatFindMatches = [];
+  chatFindIndex = -1;
+}
+
+function setActiveChatFindMatch(index, scroll = true) {
+  if (chatFindMatches.length === 0) {
+    chatFindIndex = -1;
+    chatFindCount.textContent = "0 / 0";
+    chatFindPrev.disabled = true;
+    chatFindNext.disabled = true;
+    return;
+  }
+  chatFindIndex = ((index % chatFindMatches.length) + chatFindMatches.length) % chatFindMatches.length;
+  for (let matchIndex = 0; matchIndex < chatFindMatches.length; matchIndex += 1) {
+    chatFindMatches[matchIndex].classList.toggle("is-active", matchIndex === chatFindIndex);
+  }
+  chatFindCount.textContent = `${chatFindIndex + 1} / ${chatFindMatches.length}`;
+  chatFindPrev.disabled = false;
+  chatFindNext.disabled = false;
+  if (scroll) chatFindMatches[chatFindIndex].scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function refreshChatFindHighlights(focusMatch = false) {
+  clearChatFindHighlights();
+  const needle = chatFindQuery.toLowerCase();
+  if (!needle) {
+    chatFindCount.textContent = "0 / 0";
+    chatFindPrev.disabled = true;
+    chatFindNext.disabled = true;
+    return;
+  }
+  for (const bubble of [...messageList.querySelectorAll(".bubble")]) {
+    const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.textContent && node.textContent.toLowerCase().includes(needle)) textNodes.push(node);
+    }
+    for (const node of textNodes) {
+      const text = node.textContent;
+      const folded = text.toLowerCase();
+      let cursor = 0;
+      let matchIndex = folded.indexOf(needle);
+      if (matchIndex < 0) continue;
+      const fragment = document.createDocumentFragment();
+      while (matchIndex >= 0) {
+        if (matchIndex > cursor) fragment.append(document.createTextNode(text.slice(cursor, matchIndex)));
+        const mark = document.createElement("mark");
+        mark.className = "chat-find-match";
+        mark.textContent = text.slice(matchIndex, matchIndex + chatFindQuery.length);
+        fragment.append(mark);
+        cursor = matchIndex + chatFindQuery.length;
+        matchIndex = folded.indexOf(needle, cursor);
+      }
+      if (cursor < text.length) fragment.append(document.createTextNode(text.slice(cursor)));
+      node.replaceWith(fragment);
+    }
+  }
+  chatFindMatches = [...messageList.querySelectorAll("mark.chat-find-match")];
+  setActiveChatFindMatch(0, focusMatch);
+}
+
+function openChatFind() {
+  chatFindBar.hidden = false;
+  chatFindButton?.setAttribute("aria-expanded", "true");
+  chatFindButton?.classList.add("is-active");
+  chatFindInput.focus();
+  chatFindInput.select();
+}
+
+function closeChatFind() {
+  chatFindBar.hidden = true;
+  chatFindButton?.setAttribute("aria-expanded", "false");
+  chatFindButton?.classList.remove("is-active");
+  chatFindQuery = "";
+  chatFindInput.value = "";
+  clearChatFindHighlights();
+  chatFindCount.textContent = "0 / 0";
+  chatFindPrev.disabled = true;
+  chatFindNext.disabled = true;
+}
+
+if (chatFindButton && chatFindBar && chatFindInput) {
+  chatFindButton.addEventListener("click", () => {
+    if (chatFindBar.hidden) openChatFind();
+    else closeChatFind();
+  });
+  chatFindClose?.addEventListener("click", closeChatFind);
+  chatFindPrev?.addEventListener("click", () => setActiveChatFindMatch(chatFindIndex - 1));
+  chatFindNext?.addEventListener("click", () => setActiveChatFindMatch(chatFindIndex + 1));
+  chatFindInput.addEventListener("input", () => {
+    chatFindQuery = String(chatFindInput.value || "").replace(/\s+/gu, " ").trim();
+    refreshChatFindHighlights(false);
+  });
+  chatFindInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      setActiveChatFindMatch(chatFindIndex + (event.shiftKey ? -1 : 1));
+    }
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !chatFindBar.hidden) {
+      event.preventDefault();
+      closeChatFind();
+      return;
+    }
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.key.toLowerCase() === "f" && !event.altKey && !event.shiftKey && !event.isComposing && !window.workspacePages?.isOpen()) {
+      event.preventDefault();
+      openChatFind();
+    }
+  });
+}
+
+(async () => {
   const sessionId = activeSessionId;
   const full = await call(window.chatApi.state({ backgroundProviders: true }));
   if (full && sessionId === activeSessionId) applyFullState(full);
@@ -251,6 +380,135 @@ const remotePcSwitcher = !isRemoteMirror
     onError: (message) => flashNotice(message),
   }) || null)
   : null;
+
+// --- 대화 내 검색 ---
+const chatFindButton = document.getElementById("btn-chat-find");
+const chatFindBar = document.getElementById("chat-find-bar");
+const chatFindInput = document.getElementById("chat-find-input");
+const chatFindCount = document.getElementById("chat-find-count");
+const chatFindPrev = document.getElementById("chat-find-prev");
+const chatFindNext = document.getElementById("chat-find-next");
+const chatFindClose = document.getElementById("chat-find-close");
+let chatFindMatches = [];
+let chatFindIndex = -1;
+let chatFindQuery = "";
+
+function clearChatFindHighlights() {
+  for (const mark of [...messageList.querySelectorAll("mark.chat-find-match")]) {
+    mark.replaceWith(document.createTextNode(mark.textContent));
+  }
+  chatFindMatches = [];
+  chatFindIndex = -1;
+}
+
+function setActiveChatFindMatch(index, scroll = true) {
+  if (chatFindMatches.length === 0) {
+    chatFindIndex = -1;
+    chatFindCount.textContent = "0 / 0";
+    chatFindPrev.disabled = true;
+    chatFindNext.disabled = true;
+    return;
+  }
+  chatFindIndex = ((index % chatFindMatches.length) + chatFindMatches.length) % chatFindMatches.length;
+  for (let matchIndex = 0; matchIndex < chatFindMatches.length; matchIndex += 1) {
+    chatFindMatches[matchIndex].classList.toggle("is-active", matchIndex === chatFindIndex);
+  }
+  chatFindCount.textContent = `${chatFindIndex + 1} / ${chatFindMatches.length}`;
+  chatFindPrev.disabled = false;
+  chatFindNext.disabled = false;
+  if (scroll) chatFindMatches[chatFindIndex].scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function refreshChatFindHighlights(focusMatch = false) {
+  clearChatFindHighlights();
+  const needle = chatFindQuery.toLowerCase();
+  if (!needle) {
+    chatFindCount.textContent = "0 / 0";
+    chatFindPrev.disabled = true;
+    chatFindNext.disabled = true;
+    return;
+  }
+  for (const bubble of [...messageList.querySelectorAll(".bubble")]) {
+    const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.textContent && node.textContent.toLowerCase().includes(needle)) textNodes.push(node);
+    }
+    for (const node of textNodes) {
+      const text = node.textContent;
+      const folded = text.toLowerCase();
+      let cursor = 0;
+      let matchIndex = folded.indexOf(needle);
+      if (matchIndex < 0) continue;
+      const fragment = document.createDocumentFragment();
+      while (matchIndex >= 0) {
+        if (matchIndex > cursor) fragment.append(document.createTextNode(text.slice(cursor, matchIndex)));
+        const mark = document.createElement("mark");
+        mark.className = "chat-find-match";
+        mark.textContent = text.slice(matchIndex, matchIndex + chatFindQuery.length);
+        fragment.append(mark);
+        cursor = matchIndex + chatFindQuery.length;
+        matchIndex = folded.indexOf(needle, cursor);
+      }
+      if (cursor < text.length) fragment.append(document.createTextNode(text.slice(cursor)));
+      node.replaceWith(fragment);
+    }
+  }
+  chatFindMatches = [...messageList.querySelectorAll("mark.chat-find-match")];
+  setActiveChatFindMatch(0, focusMatch);
+}
+
+function openChatFind() {
+  chatFindBar.hidden = false;
+  chatFindButton?.setAttribute("aria-expanded", "true");
+  chatFindButton?.classList.add("is-active");
+  chatFindInput.focus();
+  chatFindInput.select();
+}
+
+function closeChatFind() {
+  chatFindBar.hidden = true;
+  chatFindButton?.setAttribute("aria-expanded", "false");
+  chatFindButton?.classList.remove("is-active");
+  chatFindQuery = "";
+  chatFindInput.value = "";
+  clearChatFindHighlights();
+  chatFindCount.textContent = "0 / 0";
+  chatFindPrev.disabled = true;
+  chatFindNext.disabled = true;
+}
+
+if (chatFindButton && chatFindBar && chatFindInput) {
+  chatFindButton.addEventListener("click", () => {
+    if (chatFindBar.hidden) openChatFind();
+    else closeChatFind();
+  });
+  chatFindClose?.addEventListener("click", closeChatFind);
+  chatFindPrev?.addEventListener("click", () => setActiveChatFindMatch(chatFindIndex - 1));
+  chatFindNext?.addEventListener("click", () => setActiveChatFindMatch(chatFindIndex + 1));
+  chatFindInput.addEventListener("input", () => {
+    chatFindQuery = String(chatFindInput.value || "").replace(/\s+/gu, " ").trim();
+    refreshChatFindHighlights(false);
+  });
+  chatFindInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      setActiveChatFindMatch(chatFindIndex + (event.shiftKey ? -1 : 1));
+    }
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !chatFindBar.hidden) {
+      event.preventDefault();
+      closeChatFind();
+      return;
+    }
+    const mod = event.ctrlKey || event.metaKey;
+    if (mod && event.key.toLowerCase() === "f" && !event.altKey && !event.shiftKey && !event.isComposing && !window.workspacePages?.isOpen()) {
+      event.preventDefault();
+      openChatFind();
+    }
+  });
+}
 
 (async () => {
   const full = await call(window.chatApi.state({ backgroundProviders: true }));

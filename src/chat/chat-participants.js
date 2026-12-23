@@ -124,9 +124,11 @@ function createChatParticipants({
   }
 
   function createThread(input = {}, { local = false } = {}) {
-    const mainAgentId = defaultCli(providerRecords());
+    const defaultParticipants = providerRecords().filter(({ id }) => canSelectMainAgent(id));
+    const mainAgentId = defaultCli(defaultParticipants);
     const pendingToolAutoApprove = local && generalSettings().defaultToolAutoApprove;
-    return services.store.createSession({ ...input, pendingToolAutoApprove, mainAgentId, agents: mainAgentId ? { [mainAgentId]: {} } : {} });
+    const agents = Object.fromEntries(defaultParticipants.map(({ id }) => [id, {}]));
+    return services.store.createSession({ ...input, pendingToolAutoApprove, mainAgentId, agents });
   }
 
   function initialCliSettings(meta, context) {
@@ -149,6 +151,11 @@ function createChatParticipants({
         if (record.status === "cli" && record.authStatus !== "unauthenticated" && !defaults?.[record.id]?.hidden) {
           agents[record.id] ??= {};
         }
+      }
+    } else if (!Object.keys(agents).length) {
+      // A fresh thread may be created before background CLI discovery finishes.
+      for (const record of records) {
+        if (canSelectMainAgent(record.id)) agents[record.id] = {};
       }
     }
     const ids = Object.keys(agents);
