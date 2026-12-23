@@ -7,6 +7,18 @@ const { claudeDesktopCandidates } = require("../claude-command");
 
 function cliCandidates(providerId, platform, env, home) {
   const pathApi = platform === "win32" ? path.win32 : path;
+  if (providerId === "copilot") {
+    const npmRoot = pathApi.join(env.APPDATA || "", "npm");
+    if (platform === "win32") return [
+      pathApi.join(npmRoot, "copilot.cmd"),
+      pathApi.join(npmRoot, "node_modules", "@github", "copilot", "node_modules", "@github", "copilot-win32-x64", "copilot.exe"),
+    ].filter((candidate) => candidate && !candidate.startsWith(pathApi.sep));
+    return [
+      pathApi.join(home, ".npm-global", "bin", "copilot"),
+      "/usr/local/bin/copilot",
+      "/opt/homebrew/bin/copilot",
+    ];
+  }
   if (providerId === "claude") {
     if (platform === "win32") return [pathApi.join(home, ".local", "bin", "claude.exe")];
     return [
