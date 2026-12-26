@@ -1,6 +1,7 @@
 const { t: uiText } = require("../ui-i18n");
 const { spawn } = require("node:child_process");
 const { StringDecoder } = require("node:string_decoder");
+const { resolveModelMetadata, attachModelMetadata } = require("./model-metadata");
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$/;
 const EFFORT_ID = /^[a-z][a-z0-9_-]{0,15}$/;
@@ -146,4 +147,4 @@ function fastModeOption(provider, model) {
 }
 
 module.exports = { CATALOG_ERROR, normalizeCatalog, parseClaudeModels, parseAgyModels,
-  probeClaudeModelCatalog, selectionError, fastModeOption };
+  probeClaudeModelCatalog, selectionError, fastModeOption, resolveModelMetadata, attachModelMetadata };

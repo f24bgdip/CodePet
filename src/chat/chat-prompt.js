@@ -2,6 +2,7 @@ const DEFAULT_MAX_MESSAGES = 40;
 const { emoticonPromptRules } = require("./chat-emoticons");
 const { agentMention } = require("./chat-agent-identity");
 const { deviceNotice, memoryContext, memoryInstructions } = require("./chat-memory-protocol");
+const { formatModelHint } = require("../providers/model-metadata");
 
 function speakerLabel(message, agentsById) {
   if (message.authorType === "user") return message.authorName || "User";
@@ -81,6 +82,13 @@ function groupInstructions({
   );
   const roster = ["사용자(User)", ...agents.map((entry) => `@${agentMention(entry)}(${entry.name})`)];
   lines.push(`참가자: ${roster.join(", ")}`);
+  const modelHints = agents
+    .map((entry) => {
+      const hint = formatModelHint(entry.model);
+      return hint ? `@${agentMention(entry)}(${entry.model}): ${hint}` : "";
+    })
+    .filter(Boolean);
+  if (modelHints.length > 0) lines.push(`모델 참고(분담·비용 판단용): ${modelHints.join(" | ")}`);
   const working = agents.filter((entry) => entry.id !== agent.id && activeAgentIds.includes(entry.id));
   if (working.length) lines.push(`현재 함께 작업 중인 참가자: ${working.map((entry) => `@${agentMention(entry)}`).join(", ")}. 실행 시작 시점 기준이며 작업 중에 달라질 수 있습니다.`);
   const renamed = agents.filter((entry) => agentMention(entry) !== entry.id);
