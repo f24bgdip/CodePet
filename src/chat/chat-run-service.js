@@ -125,7 +125,7 @@ function createChatRunService({
           const env = account?.env || options.env || process.env;
           const sourceHome = providerId === "codex" ? env.CODEX_HOME || path.join(os.homedir(), ".codex")
             : providerId === "claude" ? env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude")
-            : os.homedir();
+            : providerId === "agy" ? account?.home || os.homedir() : os.homedir();
           const activeKey = activeAccountKey(providerId, config);
           const runtime = providerId === "codex" ? services.codexRuntime.prepare({ sourceHome, identity: activeKey, env }) : null;
           const home = runtime?.home || sourceHome;
@@ -164,6 +164,7 @@ function createChatRunService({
           }
           const continuedInvocation = buildAgentInvocation({ ...invocationInput, cliSessionId: native.cliSessionId });
           if (!continuedInvocation.ok) throw new Error(continuedInvocation.error);
+          const accountArgv = account?.argv || [];
           if (promptContext?.memorySnapshot?.fullReview && continuedInvocation.promptTransport === "argv"
             && processPrompt.length > MAX_ARGV_PROMPT_CHARS) {
             throw new Error(uiText("전체 기억이 AGY 명령줄 한도를 넘어요. AGY CLI를 1.5.0 이상으로 업데이트해 주세요."));
@@ -178,7 +179,8 @@ function createChatRunService({
             liveCodex: providerId === "codex",
             onCommandApproval,
             needsShell: record.needsShell,
-            argv: runtime ? [...continuedInvocation.argv, ...(account ? FILE_AUTH_ARGS : []), ...runtime.argv] : continuedInvocation.argv,
+            argv: runtime ? [...continuedInvocation.argv, ...accountArgv, ...(account ? FILE_AUTH_ARGS : []), ...runtime.argv]
+              : [...continuedInvocation.argv, ...accountArgv],
             env: runtime?.env || (providerId === "claude" ? withRealPwshPath(env) : account?.env),
             prompt: processPrompt,
             promptTransport: continuedInvocation.promptTransport,

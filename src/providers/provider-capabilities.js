@@ -78,6 +78,70 @@ function probeCopilotModelCatalog(commandPath, needsShell, timeoutMs = 8000, opt
     } })}\n`);
   });
 }
+
+function probeAgyProfileModelCatalog(commandPath, needsShell, timeoutMs = MODEL_PROBE_TIMEOUT_MS, options = {}) {
+  return new Promise((resolve) => {
+    let child;
+    let settled = false;
+    let buffer = "";
+    let bytes = 0;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child?.kill(); } catch {}
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    timer.unref?.();
+    try {
+      const args = ["acp", "--stdio", "--gemini-dir", options.geminiDir,
+        "--app-data-dir", options.appDataDir || "antigravity-acp"];
+      child = spawn(needsShell ? `"${commandPath}"` : commandPath, args, {
+        shell: Boolean(needsShell), windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
+        env: options.env, cwd: options.cwd,
+      });
+    } catch {
+      finish(null);
+      return;
+    }
+    child.on("error", () => finish(null));
+    child.on("close", () => finish(null));
+    child.stdout.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > 1024 * 1024) { finish(null); return; }
+      buffer += String(chunk);
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        if (message.id === 1 && message.result) {
+          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/new", params: {
+            cwd: options.cwd || process.cwd(), mcpServers: [],
+          } })}\n`);
+        } else if (message.id === 2) {
+          const rows = message.result?.models?.availableModels;
+          const seen = new Set();
+          const modelOptions = Array.isArray(rows) ? rows.flatMap((item) => {
+            const id = item?.modelId;
+            if (typeof id !== "string" || !id || seen.has(id)) return [];
+            seen.add(id);
+            return [{ id, label: item.name || id,
+              ...(id === message.result.models.currentModelId ? { isDefault: true } : {}) }];
+          }) : [];
+          finish(modelOptions.length ? modelOptions : null);
+        }
+      }
+    });
+    child.stdin.on("error", () => finish(null));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+      protocolVersion: 1, clientCapabilities: {},
+      clientInfo: { name: "code-pet", version: require("../../package.json").version },
+    } })}\n`);
+  });
+}
+
 function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, options = {}) {
   return new Promise((resolve) => {
     let child;
@@ -607,6 +671,7 @@ module.exports = {
   PROBE_TIMEOUT_MS,
   MODEL_PROBE_TIMEOUT_MS,
   probeCopilotModelCatalog,
+  probeAgyProfileModelCatalog,
   probeCodexModelCatalog,
   probeAgyModelCatalog,
   cliCandidates,

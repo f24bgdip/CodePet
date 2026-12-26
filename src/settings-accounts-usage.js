@@ -111,16 +111,18 @@
         list.appendChild(createEmptyState(uiText("저장된 계정 없음")));
       }
 
-      for (const account of provider.accounts || []) {
+      for (const [accountIndex, account] of (provider.accounts || []).entries()) {
+        const savedLabel = provider.id === "agy" && accountIndex === 0 ? "Scribe" : account.label;
+        const accountDisplay = account.email || savedLabel || provider.label;
         const row = createElement("article", "list-row");
         const identity = createElement("div", "list-identity");
         identity.appendChild(
-          createElement("span", "account-avatar", accountInitial(account, provider))
+          createElement("span", "account-avatar", accountInitial({ ...account, label: savedLabel }, provider))
         );
 
         const copy = createElement("div", "list-copy");
         const titleRow = createElement("span");
-        titleRow.appendChild(createElement("strong", "", account.email || account.label));
+        titleRow.appendChild(createElement("strong", "", accountDisplay));
         if (account.active) titleRow.appendChild(createElement("span", "active-chip", uiText("현재")));
         copy.appendChild(titleRow);
         if (account.plan) copy.appendChild(createElement("small", "", account.plan));
@@ -142,8 +144,7 @@
         deleteButton.type = "button";
         deleteButton.disabled = account.active;
         deleteButton.addEventListener("click", async () => {
-          const accountLabel = account.email || account.label || provider.label;
-          if (!(await globalThis.codepetDialog.confirm(uiText`"${accountLabel}" 저장 계정을 삭제할까요?`,
+          if (!(await globalThis.codepetDialog.confirm(uiText`"${accountDisplay}" 저장 계정을 삭제할까요?`,
             { confirmLabel: uiText("삭제"), danger: true }))) return;
           runAccountAction(
             { provider: provider.id, action: "delete", profileKey: account.key },

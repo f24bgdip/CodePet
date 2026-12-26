@@ -37,6 +37,17 @@ test("custom identities retain provider aliases and independent execution settin
   assert.equal(reset.mention, "agy");
 });
 
+test("saved Antigravity profile with an email label migrates unset identities to Scribe while preserving custom names", () => {
+  const record = { id: "agy-1", providerId: "agy", accountRole: "scribe", name: "Scribe", accountLabel: "writer@example.test", status: "cli",
+    aliases: ["agy-1"], models: ["claude-sonnet-5-5-high"], modelOptions: [{ id: "claude-sonnet-5-5-high" }] };
+  const migrated = roomAgentFromCapability(record, { profileKey: "agy-profile", model: "claude-sonnet-5-5-high" });
+  assert.equal(migrated.name, "Scribe");
+  assert.equal(migrated.mention, "scribe");
+  const customized = roomAgentFromCapability(record, { name: "Writer", mention: "writer", model: "claude-sonnet-5-5-high" });
+  assert.equal(customized.name, "Writer");
+  assert.equal(customized.mention, "writer");
+});
+
 test("default identities permit swapping aliases and reject reserved and duplicate handles", () => {
   const providers = [
     { id: "codex", name: "Codex", aliases: ["codex"] },

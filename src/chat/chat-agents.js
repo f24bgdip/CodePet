@@ -15,6 +15,13 @@ function concreteModelOptions(record) {
 // capability record + 세션 설정 → 채팅방 참가자.
 // commandPath/needsShell 같은 실행 정보는 여기서 제거되어 방/renderer로 가지 않습니다.
 function roomAgentFromCapability(record, config = {}, permissionMode = "chat", modelDefaults, threadFastMode) {
+  if (record.providerId === "agy" && record.accountRole === "scribe") {
+    config = {
+      ...config,
+      ...(["Antigravity 1", "Chappie"].includes(config.name) ? { name: "Scribe" } : {}),
+      ...(config.mention === "agy-1" ? { mention: "scribe" } : {}),
+    };
+  }
   if (record.providerId === "local") {
     // A local participant follows its registered profile across edits, including in rooms that saved its old model ID.
     modelDefaults = { model: record.models[0] || "default" };
@@ -32,15 +39,16 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
   const available = !hidden && record.status === "cli" && modeSupported && !invalidSelection;
   const fastModeSupported = available && Boolean(fastModeOption(record, model));
   const character = config.character || record.profileCharacter;
+  const mention = config.mention || (record.providerId === "agy" && record.accountRole === "scribe" ? "scribe" : record.id);
   return {
     id: record.id,
     ...(isCharacter(character) ? { character } : {}),
     providerId: record.providerId || record.id,
     accountLabel: record.accountLabel || "",
     name: config.name || record.name,
-    mention: config.mention || record.id,
+    mention,
     color: record.color,
-    aliases: [...new Set([config.mention || record.id, record.id, ...(record.aliases || [])])],
+    aliases: [...new Set([mention, record.id, ...(record.aliases || [])])],
     available,
     ...(hidden ? { hidden: true } : {}),
     enabled: config.enabled ?? available,

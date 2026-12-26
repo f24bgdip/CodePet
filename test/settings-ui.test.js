@@ -145,7 +145,7 @@ test("설정 renderer는 안전한 DOM API를 쓰고 성공 카드를 남기지 
 
 test("계정 설정은 비활성 프로필 삭제를 확인하고 삭제 중 상태를 표시한다", () => {
   assert.match(settingsJs, /action: "delete", profileKey: account\.key/);
-  assert.ok(settingsJs.includes('codepetDialog.confirm(uiText`"${accountLabel}" 저장 계정을 삭제할까요?`'));
+  assert.ok(settingsJs.includes('codepetDialog.confirm(uiText`"${accountDisplay}" 저장 계정을 삭제할까요?`'));
   assert.doesNotMatch(settingsJs, /window\.confirm/);
   assert.match(settingsJs, /deleteButton\.disabled = account\.active/);
   assert.match(settingsJs, /"삭제 중…"/);
@@ -538,4 +538,28 @@ test("Copilot sign-in appears in the connected services list without a fake save
   await loginButton.click();
   assert.deepEqual(calls, ["copilot"]);
   assert.ok(find(copilot, "터미널에서 Copilot 로그인을 완료한 뒤 CLI를 다시 탐지해 주세요."));
+});
+
+test("the first saved AGY profile is displayed as Scribe even when its label is an email", () => {
+  const createElement = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, children: [], dataset: {},
+    append(...items) { this.children.push(...items); },
+    appendChild(item) { this.children.push(item); },
+    addEventListener() {},
+  });
+  const controller = createSettingsAccountsUsage({
+    createElement,
+    api: {},
+    $: () => createElement("div"),
+    $$: () => [],
+    getState: () => ({ providers: [] }),
+    setButtonBusy() {}, showError() {}, responseError: (_response, fallback) => fallback,
+    hasPendingKey: () => false, queueSettingsSave() {},
+  });
+  const group = controller.createProviderGroup({ id: "agy", label: "Antigravity", accounts: [
+    { key: "agy-profile", label: "writer@example.test", active: false },
+  ] });
+  const find = (node, className) => node.className === className ? node : node.children.map(child => find(child, className)).find(Boolean);
+  assert.equal(find(group, "account-avatar").textContent, "S");
+  assert.equal(find(group, "list-copy").children[0].children[0].textContent, "Scribe");
 });
