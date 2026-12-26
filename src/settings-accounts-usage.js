@@ -65,16 +65,49 @@
         createElement("h2", "", provider.label)
       );
 
-      const addButton = createElement("button", "button", uiText("계정 추가"));
+      const isCopilot = provider.id === "copilot";
+      let status = null;
+      const addButton = createElement("button", "button", isCopilot ? uiText("Copilot 로그인") : uiText("계정 추가"));
       addButton.type = "button";
-      addButton.addEventListener("click", () =>
-        runAccountAction({ provider: provider.id, action: "login" }, addButton)
-      );
+      addButton.addEventListener("click", () => {
+        if (!isCopilot) {
+          runAccountAction({ provider: provider.id, action: "login" }, addButton);
+          return;
+        }
+        return (async () => {
+          setButtonBusy(addButton, true, uiText("터미널 여는 중…"));
+          try {
+            const response = await api.copilotLogin();
+            if (!response?.ok) {
+              throw new Error(responseError(response, uiText("Copilot 로그인 터미널을 열지 못했습니다.")));
+            }
+            status.textContent = uiText("터미널에서 Copilot 로그인을 완료한 뒤 CLI를 다시 탐지해 주세요.");
+          } catch (error) {
+            status.textContent = error.message || String(error);
+            showError(error.message || String(error));
+          } finally {
+            setButtonBusy(addButton, false);
+          }
+        })();
+      });
       heading.append(title, addButton);
       group.appendChild(heading);
 
       const list = createElement("div", "stack-list");
-      if (!provider.accounts?.length) {
+      if (isCopilot) {
+        const row = createElement("article", "list-row");
+        const identity = createElement("div", "list-identity");
+        identity.appendChild(createElement("span", "account-avatar", "C"));
+        const copy = createElement("div", "list-copy");
+        copy.appendChild(createElement("strong", "", uiText("터미널에서 copilot login을 실행합니다")));
+        status = createElement("small", "", "");
+        status.setAttribute?.("role", "status");
+        status.setAttribute?.("aria-live", "polite");
+        copy.appendChild(status);
+        identity.appendChild(copy);
+        row.appendChild(identity);
+        list.appendChild(row);
+      } else if (!provider.accounts?.length) {
         list.appendChild(createEmptyState(uiText("저장된 계정 없음")));
       }
 
@@ -131,6 +164,7 @@
       for (const provider of ctx.getState()?.providers || []) {
         container.appendChild(createProviderGroup(provider));
       }
+      container.appendChild(createProviderGroup({ id: "copilot", label: "GitHub Copilot", accounts: [] }));
     }
 
     function clampPercent(value) {

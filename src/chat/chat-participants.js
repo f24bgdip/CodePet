@@ -104,9 +104,11 @@ function createChatParticipants({
 
   function canSelectMainAgent(id, defaults = options.getDefaultIdentities?.()) {
     const record = ensureCapabilityService().getRecord(id);
-    // AGY has no login status command, but reports authentication errors during model discovery.
+    // AGY and Copilot have no reliable login status command; their discovery result is authoritative.
     return !!record && record.id === id && !record.providerId && record.status === "cli" && record.catalogStatus === "ready" && !defaults?.[id]?.hidden &&
-      (record.authStatus === "authenticated" || !record.authStatus || (id === "agy" && record.authStatus === "unknown"));
+      (record.authStatus === "authenticated" || !record.authStatus ||
+        (id === "agy" && record.authStatus === "unknown") ||
+        (id === "copilot" && record.authStatus === "unknown"));
   }
 
   async function mainAgentChoices(defaults = {}) {

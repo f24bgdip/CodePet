@@ -390,6 +390,32 @@ Write-Output "Stopped $($processes.Count) AGY process(es)."
     return scriptPath;
   }
 
+  function writeCopilotLoginScript() {
+    const copilotCommand = resolveProviderCommand("copilot", lookupCommandSync);
+    if (!copilotCommand) throw new Error(uiText("GitHub Copilot CLI가 필요합니다. npm i -g @github/copilot 참고"));
+
+    if (["darwin", "linux"].includes(process.platform)) {
+      const fileName = process.platform === "darwin"
+        ? "codepet-copilot-login.command"
+        : "codepet-copilot-login.sh";
+      return writeMacLoginScript(fileName, [
+        'echo "CodePet GitHub Copilot Login"',
+        `${quoteShellArgument(copilotCommand)} login`,
+      ]);
+    }
+
+    const scriptPath = path.join(app.getPath("userData"), "codepet-copilot-login.cmd");
+    fs.writeFileSync(scriptPath, [
+      "@echo off",
+      "title CodePet GitHub Copilot Login",
+      `call ${quoteCmdArgument(copilotCommand)} login`,
+      "echo.",
+      "pause",
+      "",
+    ].join("\r\n"), "utf8");
+    return scriptPath;
+  }
+
   function getClaudeAuthStatus() {
     return new Promise((resolve, reject) => {
       const command = resolveClaudeCommand();
@@ -524,7 +550,7 @@ Write-Output "Stopped $($ids.Count) Codex Desktop process(es)."
 
   return {
     appendDebugLog, openLoginScript, openCodexLoginTerminal, resolveAgyCommand, restartAntigravityApp,
-    writeClaudeLoginScript, getClaudeAuthStatus, stopCodexDesktopApp, launchCodexDesktopApp,
+    writeClaudeLoginScript, writeCopilotLoginScript, getClaudeAuthStatus, stopCodexDesktopApp, launchCodexDesktopApp,
   };
 }
 

@@ -44,6 +44,15 @@ function registerSettingsIpc({
     }
   });
 
+  ipcMain.handle("settings:copilot-login", async () => {
+    try {
+      await startProviderLogin("copilot");
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message || String(error) };
+    }
+  });
+
   ipcMain.handle("settings:account", async (_event, input) => {
     try {
       const action = input?.action;

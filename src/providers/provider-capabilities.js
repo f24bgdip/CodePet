@@ -18,6 +18,66 @@ const PROBE_TIMEOUT_MS = 5000;
 const MODEL_PROBE_TIMEOUT_MS = 15000;
 const DISCOVERY_TTL_MS = 60 * 1000;
 
+function probeCopilotModelCatalog(commandPath, needsShell, timeoutMs = 8000, options = {}) {
+  return new Promise((resolve) => {
+    let child;
+    let settled = false;
+    let buffer = "";
+    let bytes = 0;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { child?.kill(); } catch {}
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    timer.unref?.();
+    try {
+      child = spawn(needsShell ? `"${commandPath}"` : commandPath, ["--acp"], {
+        shell: Boolean(needsShell), windowsHide: true, stdio: ["pipe", "pipe", "ignore"],
+        env: options.env, cwd: options.cwd,
+      });
+    } catch {
+      finish(null);
+      return;
+    }
+    child.on("error", () => finish(null));
+    child.on("close", () => finish(null));
+    child.stdout.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > 1024 * 1024) { finish(null); return; }
+      buffer += String(chunk);
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        if (message.id === 1 && message.result) {
+          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/new", params: {
+            cwd: options.cwd || process.cwd(), mcpServers: [],
+          } })}\n`);
+        } else if (message.id === 2) {
+          const rows = message.result?.models?.availableModels;
+          const seen = new Set();
+          const modelOptions = Array.isArray(rows) ? rows.flatMap((item) => {
+            const id = item?.modelId;
+            if (typeof id !== "string" || !id || seen.has(id) || item?._meta?.copilotEnablement === "disabled") return [];
+            seen.add(id);
+            return [{ id, label: item.name || id,
+              ...(id === message.result.models.currentModelId ? { isDefault: true } : {}) }];
+          }) : [];
+          finish(modelOptions.length ? modelOptions : null);
+        }
+      }
+    });
+    child.stdin.on("error", () => finish(null));
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+      protocolVersion: 1, clientCapabilities: {},
+      clientInfo: { name: "code-pet", version: require("../../package.json").version },
+    } })}\n`);
+  });
+}
 function probeCodexModelCatalog(commandPath, needsShell, timeoutMs = 8000, options = {}) {
   return new Promise((resolve) => {
     let child;
@@ -181,7 +241,9 @@ const PROVIDER_DEFS = Object.freeze([
     command: "copilot",
     installHint: uiText("GitHub Copilot CLI가 필요합니다. npm i -g @github/copilot 참고"),
     installUrl: "https://githubnext.com/projects/copilot-cli/",
-    authProbeArgs: Object.freeze(["auth", "status"]),
+    // The current CLI has no non-interactive auth-status command. ACP model discovery
+    // is the supported catalog source; login remains available through `copilot login`.
+    authProbeArgs: null,
     loginCommand: "copilot login",
     models: Object.freeze([]),
     efforts: Object.freeze([]),
@@ -265,6 +327,8 @@ function createCapabilityService(options = {}) {
     (options.runCommand ? null : probeAgyModelCatalog);
   const claudeModelProbe = options.claudeModelProbe ||
     (options.runCommand ? null : probeClaudeModelCatalog);
+  const copilotModelProbe = options.copilotModelProbe ||
+    (options.runCommand ? null : probeCopilotModelCatalog);
   // cache: { get(): object|null, set(object): void } — 저장 위치는 호출자가 결정합니다.
   const cache = options.cache || { get: () => null, set: () => {} };
 
@@ -351,6 +415,9 @@ function createCapabilityService(options = {}) {
   async function probeModels(def, commandPath, needsShell) {
     if (def.id === "claude") return claudeModelProbe ? claudeModelProbe(commandPath, needsShell) : null;
     if (def.id === "codex") return codexModelProbe ? codexModelProbe(commandPath, needsShell) : null;
+    if (def.id === "copilot") return copilotModelProbe
+      ? copilotModelProbe(commandPath, needsShell, MODEL_PROBE_TIMEOUT_MS, { env: providerCliEnv("copilot", undefined, platform) })
+      : null;
     if (def.id === "agy" && agyModelProbe) return agyModelProbe(commandPath, needsShell);
     if (!def.modelsProbeArgs) return null;
     const result = await runCommand(commandPath, [...def.modelsProbeArgs], {
@@ -539,6 +606,7 @@ module.exports = {
   PROVIDER_DEFS,
   PROBE_TIMEOUT_MS,
   MODEL_PROBE_TIMEOUT_MS,
+  probeCopilotModelCatalog,
   probeCodexModelCatalog,
   probeAgyModelCatalog,
   cliCandidates,

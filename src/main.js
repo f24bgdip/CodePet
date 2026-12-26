@@ -481,7 +481,7 @@ function checkForAutomaticUpdate() {
 
 const {
   appendDebugLog, openLoginScript, openCodexLoginTerminal, resolveAgyCommand, restartAntigravityApp,
-  writeClaudeLoginScript, getClaudeAuthStatus, stopCodexDesktopApp, launchCodexDesktopApp,
+  writeClaudeLoginScript, writeCopilotLoginScript, getClaudeAuthStatus, stopCodexDesktopApp, launchCodexDesktopApp,
 } = createProviderLogin({
   app, shell, uiText, codexAccountSwitcher,
   showCodexAccountBubble: (...args) => showCodexAccountBubble(...args),
@@ -526,7 +526,7 @@ const {
 } = createAccountActions({
   desktop, Menu, uiText, BUBBLE_ACTIONS, BUBBLE_CONFIG, codexAccountSwitcher, invalidateProxyAccountsCache,
   codexProxy, isCodexProxyModeEnabled, claudeAccountSwitcher, antigravityAccountSwitcher, playReaction,
-  appendDebugLog, openLoginScript, openCodexLoginTerminal, writeClaudeLoginScript, getClaudeAuthStatus,
+  appendDebugLog, openLoginScript, openCodexLoginTerminal, writeClaudeLoginScript, writeCopilotLoginScript, getClaudeAuthStatus,
   stopCodexDesktopApp, launchCodexDesktopApp, refreshTrayMenu: (...args) => refreshTrayMenu(...args),
   shouldHideDesktopPet, showPetWindowFromTray, showBubble: (...args) => showBubble(...args),
   restoreActiveActivityBubble: (...args) => restoreActiveActivityBubble(...args),

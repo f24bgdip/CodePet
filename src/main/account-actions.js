@@ -4,7 +4,7 @@ const { buildAccountSubmenu } = require("../account-submenu");
 function createAccountActions({
   desktop, Menu, uiText, BUBBLE_ACTIONS, BUBBLE_CONFIG, codexAccountSwitcher, invalidateProxyAccountsCache,
   codexProxy, isCodexProxyModeEnabled, claudeAccountSwitcher, antigravityAccountSwitcher, playReaction,
-  appendDebugLog, openLoginScript, openCodexLoginTerminal, writeClaudeLoginScript, getClaudeAuthStatus,
+  appendDebugLog, openLoginScript, openCodexLoginTerminal, writeClaudeLoginScript, writeCopilotLoginScript, getClaudeAuthStatus,
   stopCodexDesktopApp, launchCodexDesktopApp, refreshTrayMenu, shouldHideDesktopPet, showPetWindowFromTray,
   showBubble, restoreActiveActivityBubble,
 }) {
@@ -264,6 +264,13 @@ function createAccountActions({
       const error = await openLoginScript(scriptPath);
       if (error) throw new Error(error);
       clearUsageCache("claude");
+      return true;
+    }
+
+    if (provider === "copilot") {
+      const scriptPath = writeCopilotLoginScript();
+      const error = await openLoginScript(scriptPath);
+      if (error) throw new Error(`${uiText("Copilot 로그인 터미널을 열지 못했습니다.")} ${error}`);
       return true;
     }
 

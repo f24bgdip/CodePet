@@ -505,3 +505,37 @@ test("taskbar display controls expose saved choices only on supported hosts and 
   controller.syncTaskbarControls();
   assert.equal(group.hidden, true);
 });
+
+test("Copilot sign-in appears in the connected services list without a fake saved-account state", async () => {
+  const createElement = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, children: [], dataset: {},
+    append(...items) { this.children.push(...items); },
+    appendChild(item) { this.children.push(item); },
+    addEventListener(type, listener) { this[type] = listener; },
+    setAttribute(name, value) { this[name] = value; },
+    replaceChildren(...items) { this.children = items; },
+  });
+  const calls = [];
+  const container = createElement("div");
+  const controller = createSettingsAccountsUsage({
+    createElement,
+    api: { copilotLogin: async () => { calls.push("copilot"); return { ok: true }; } },
+    $: () => container,
+    $$: () => [],
+    getState: () => ({ providers: [{ id: "codex", label: "Codex", accounts: [] }] }),
+    setButtonBusy() {}, showError(error) { throw new Error(error); },
+    responseError: (_response, fallback) => fallback,
+    hasPendingKey: () => false, queueSettingsSave() {},
+  });
+  controller.renderAccounts();
+  assert.deepEqual(container.children.map(group => group.children[0].children[0].children[1].textContent),
+    ["Codex", "GitHub Copilot"]);
+  const copilot = container.children[1];
+  const loginButton = copilot.children[0].children[1];
+  const find = (node, text) => node.textContent === text ? node : node.children.map(child => find(child, text)).find(Boolean);
+  assert.ok(find(copilot, "터미널에서 copilot login을 실행합니다"));
+  assert.equal(find(copilot, "저장된 계정 없음"), undefined);
+  await loginButton.click();
+  assert.deepEqual(calls, ["copilot"]);
+  assert.ok(find(copilot, "터미널에서 Copilot 로그인을 완료한 뒤 CLI를 다시 탐지해 주세요."));
+});

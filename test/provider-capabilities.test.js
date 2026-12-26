@@ -8,6 +8,7 @@ const {
   createCapabilityService,
   toPublicProviders,
 } = require("../src/providers/provider-capabilities");
+const { createChatParticipants } = require("../src/chat/chat-participants");
 
 const WIN_ENV = {
   LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local",
@@ -22,6 +23,7 @@ function makeService({
   cacheStore = {},
   codexModelProbe = null,
   claudeModelProbe = null,
+  copilotModelProbe = null,
 } = {}) {
   const calls = { runs: [] };
   const service = createCapabilityService({
@@ -53,6 +55,7 @@ function makeService({
     },
     ...(codexModelProbe ? { codexModelProbe } : {}),
     ...(claudeModelProbe ? { claudeModelProbe } : {}),
+    ...(copilotModelProbe ? { copilotModelProbe } : {}),
   });
   return { service, calls };
 }
@@ -80,6 +83,25 @@ test("npm 전역 Copilot CLI는 공식 후보 경로에서 cli 상태가 된다"
   assert.equal(copilot.permissions.chat.supported, true);
   assert.equal(copilot.permissions["workspace-read"].supported, true);
   assert.equal(copilot.permissions["workspace-write"].supported, true);
+});
+
+test("Copilot ACP 모델 목록이 카탈로그를 채우고 auth 상태는 unknown으로 유지한다", async () => {
+  const copilotPath = path.win32.join(WIN_ENV.APPDATA, "npm", "copilot.cmd");
+  const { service } = makeService({
+    files: new Set([copilotPath]),
+    probes: { [copilotPath]: "1.0.129\n" },
+    copilotModelProbe: async () => [{ id: "auto", label: "Auto", isDefault: true }],
+  });
+  const copilot = (await service.discover()).find((record) => record.id === "copilot");
+  assert.equal(copilot.catalogStatus, "ready");
+  assert.deepEqual(copilot.modelOptions, [{ id: "auto", label: "Auto", efforts: [], isDefault: true }]);
+  assert.equal(copilot.authStatus, "unknown");
+  const participants = createChatParticipants({
+    services: { store: {} }, options: { getDefaultIdentities: () => ({}) },
+    activeQuotaAccounts: new Map(), savedQuota: new Map(), rooms: new Map(),
+    ensureCapabilityService: () => service, providerRecords: () => [copilot], generalSettings: () => ({}),
+  });
+  assert.equal(participants.canSelectMainAgent("copilot"), true);
 });
 
 test("Copilot VS Code shim만 있으면 미설치로 판단한다", async () => {

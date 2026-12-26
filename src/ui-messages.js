@@ -1354,6 +1354,8 @@
   "터미널 여는 중…": ["Opening terminal…", "ターミナルを開いています…", "正在打开终端…", "正在開啟終端機…"],
   "Copilot 로그인 터미널을 열지 못했습니다.": ["Could not open the Copilot sign-in terminal.", "Copilot のログインターミナルを開けませんでした。", "无法打开 Copilot 登录终端。", "無法開啟 Copilot 登入終端機。"],
   "터미널에서 Copilot 로그인을 완료한 뒤 CLI를 다시 탐지해 주세요.": ["Complete Copilot sign-in in the terminal, then detect CLIs again.", "ターミナルで Copilot にログインした後、CLI を再検出してください。", "在终端中完成 Copilot 登录后，请重新检测 CLI。", "在終端機完成 Copilot 登入後，請重新偵測 CLI。"],
+  "Copilot 로그인 터미널을 열지 못했습니다.": ["Could not open the Copilot sign-in terminal.", "Copilot のログインターミナルを開けませんでした。", "无法打开 Copilot 登录终端。", "無法開啟 Copilot 登入終端機。"],
+  "터미널에서 Copilot 로그인을 완료한 뒤 CLI를 다시 탐지해 주세요.": ["Complete Copilot sign-in in the terminal, then detect CLIs again.", "ターミナルで Copilot にログインした後、CLI を再検出してください。", "在终端中完成 Copilot 登录后，请重新检测 CLI。", "在終端機完成 Copilot 登入後，請重新偵測 CLI。"],
   "Copilot 로그인 터미널을 열지 못했습니다: {0}\n{1}": ["Could not open the Copilot sign-in terminal: {0}\n{1}", "Copilot のログインターミナルを開けませんでした: {0}\n{1}", "无法打开 Copilot 登录终端：{0}\n{1}", "無法開啟 Copilot 登入終端機：{0}\n{1}"],
   "환경 진단": ["Environment diagnostics", "環境診断", "环境诊断", "環境診斷"],
   "환경 진단 닫기": ["Close environment diagnostics", "環境診断を閉じる", "关闭环境诊断", "關閉環境診斷"],
