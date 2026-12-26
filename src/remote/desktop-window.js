@@ -50,6 +50,7 @@ const ASSETS = new Map([
   ...CHAT_SCRIPTS.map(name => [`/chat/${name}.js`, [`${name}.js`, SCRIPT_TYPE]]),
   ...require("../chat-agent-room-scene").assets.map(name =>
     [`/chat/agent-room-assets/${name}.webp`, [`agent-room-assets/${name}.webp`, "image/webp"]]),
+  ["/chat/agent-room-assets/moon-garden.jpg", ["agent-room-assets/moon-garden.jpg", "image/jpeg"]],
   ...["desktop-chat-contract", "desktop-chat-legacy", "remote-chat-api"].map(name => [`/chat/${name}.js`, [`remote/${name}.js`, SCRIPT_TYPE]]),
   ...WEB_ASSET_FILES.filter(file => file !== "index.html").map(file =>
     ["/" + file, ["remote-web/" + file, file.endsWith(".css") ? "text/css; charset=utf-8" : SCRIPT_TYPE]]),

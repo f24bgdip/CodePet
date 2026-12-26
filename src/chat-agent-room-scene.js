@@ -103,6 +103,15 @@
 
   async function create(canvas, { random = Math.random, load = loadImage } = {}) {
     const bg = await load("attic");
+    let garden;
+    try {
+      garden = new Image();
+      garden.src = "./agent-room-assets/moon-garden.jpg";
+      await garden.decode();
+    } catch {
+      garden = null;
+    }
+    let location = "attic";
     const ctx = canvas.getContext("2d", { alpha: false });
     const { sin, cos, PI, pow, abs, min, max, floor } = Math;
     const clamp = (v, a = 0, b = 1) => max(a, min(b, v)),
@@ -131,7 +140,7 @@
       ctx.restore();
     }
     function atmosphere(t) {
-      ctx.drawImage(bg, 0, 0, 400, 600);
+      ctx.drawImage(location === "garden" && garden ? garden : bg, 0, 0, 400, 600);
       for (const [x, y, r] of starlight) {
         const a = pow((sin(t * 2.65 + x * 0.87) + 1) / 2, 3);
         twinkle(x, y, r * (0.42 + 0.75 * a), 0.28 + a * 0.72);
@@ -213,7 +222,7 @@
         const i = places.findIndex(p => abs(x - p.x) <= p.size / 2 && y >= p.bottom - p.size && y <= p.bottom);
         return i < 0 ? [] : [i];
       }
-      return { draw, hit };
+      return { draw, hit, setLocation(next) { location = next === "garden" ? "garden" : "attic"; } };
     }
 
     // Fall back to the original room if no complete trio could be loaded.
@@ -545,7 +554,7 @@
       const target = friend || owner;
       return target ? [target.id] : [];
     }
-    return { draw, hit };
+    return { draw, hit, setLocation(next) { location = next === "garden" && garden ? "garden" : "attic"; } };
   }
   return { assets: [...assets, ...danceAssets], create };
 });

@@ -174,9 +174,11 @@
     footer.className = "room-footer";
     const hint = document.createElement("span");
     hint.textContent = text("달을 누르면 다 같이 인사해요");
+    const locationButton = document.createElement("button");
+    locationButton.type = "button";
     const pause = document.createElement("button");
     pause.type = "button";
-    footer.append(hint, pause);
+    footer.append(hint, locationButton, pause);
     root.append(stage, controls, footer);
     panel.replaceChildren(root);
 
@@ -185,6 +187,8 @@
     // motion even when the user has not paused playback in CodePet.
     let paused = roomPaused || document.documentElement.dataset.reducedMotion === "on";
     let time = 0, prev = 0;
+    let location = "attic";
+    try { location = localStorage.getItem("codepet-agent-room-location") === "garden" ? "garden" : "attic"; } catch {}
     const poses = { idle: "쉬는 중", sleep: "낮잠 중", walk: "산책 중", dance: "춤추는 중", wave: "인사", visit: "협업 중" };
     function paint(now) {
       if (!scene || disposed || document.hidden) return;
@@ -237,6 +241,8 @@
       }
       const pauseLabel = text(paused ? "움직임 재생" : "움직임 멈춤");
       if (pause.textContent !== pauseLabel) pause.textContent = pauseLabel;
+      const locationLabel = text(location === "garden" ? "장소: 달빛 정원" : "장소: 다락방") + " · " + text(location === "garden" ? "다락방으로" : "정원으로");
+      if (locationButton.textContent !== locationLabel) locationButton.textContent = locationLabel;
       // In motion, the next frame picks up all events in a burst together.
       if (paused || document.hidden) {
         cancelAnimationFrame(frame);
@@ -258,12 +264,19 @@
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); greetAll(); }
     };
     pause.onclick = () => { roomPaused = paused = !paused; refresh(); };
+    locationButton.onclick = () => {
+      location = location === "garden" ? "attic" : "garden";
+      try { localStorage.setItem("codepet-agent-room-location", location); } catch {}
+      scene?.setLocation(location);
+      refresh();
+    };
     const unsubscribe = model.listen(refresh);
     document.addEventListener("visibilitychange", refresh);
     refresh();
     globalThis.chatAgentRoomScene.create(canvas).then(loaded => {
       if (disposed) return;
       scene = loaded;
+      scene.setLocation(location);
       refresh();
     }).catch(() => {
       if (disposed) return;
