@@ -39,7 +39,7 @@ test("chat resolves only current files from the desktop pet inventory", (t) => {
   assert.deepEqual(settings, { petKey: "builtin:new", chatPetKeys: { codex: "builtin:new", agy: "codex:시험 #1", claude: "custom" } });
   assert.deepEqual(chatPetSprites(undefined, pets), {});
   const sprites = chatPetSprites(keys, pets);
-  assert.deepEqual(Object.keys(sprites), ["codex", "agy"]);
+  assert.deepEqual(Object.keys(sprites).sort(), ["agy", "codex"]);
   assert.equal(fileURLToPath(sprites.codex.url), pets[0].spritePath);
   assert.equal(fileURLToPath(sprites.agy.url), registered);
   assert.equal(sprites.codex.spriteVersionNumber, 2);

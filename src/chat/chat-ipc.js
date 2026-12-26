@@ -22,7 +22,7 @@ const { accountDiagnostic } = require("./chat-account-diagnostics");
 const { identityPatch } = require("./chat-agent-identity");
 const { isCharacter } = require("../chat-artwork");
 const { selectionError } = require("../providers/provider-model-catalog");
-const { inheritedModelSelection, resolveModelSelection, updateModelDefaults } = require("./chat-model-defaults");
+const { inheritedModelSelection, resolveModelSelection, updateModelDefaults, validateTeamMemberModels } = require("./chat-model-defaults");
 const { ChatActivity } = require("./chat-activity");
 const { CodexChatRuntime } = require("./codex-chat-runtime");
 const { buildAgentInvocation, INLINE_TEXT_LIMIT } = require("./chat-argv");
@@ -73,6 +73,7 @@ function publicMeta(meta) {
     permissionMode: meta.permissionMode || "chat",
     agents: meta.agents || {},
     mainAgentId: meta.mainAgentId || "",
+    mainAgentIds: Array.isArray(meta.mainAgentIds) ? meta.mainAgentIds : meta.mainAgentId ? [meta.mainAgentId] : [],
     status: meta.status || "idle",
     readOnly: Boolean(meta.readOnly),
   };
@@ -531,13 +532,34 @@ function createChatFeature(options) {
     await ensureCapabilityService().discover({ force });
     refreshAgents();
     const defaults = options.getDefaultIdentities?.() || {};
-    return toPublicProviders(providerRecords()).map(provider => ({
+    const providers = toPublicProviders(providerRecords()).map(provider => ({
       ...provider, mainEligible: canSelectMainAgent(provider.id, defaults),
     }));
+    const members = options.getTeamDefaults?.()?.members || [];
+    const memberProviders = await Promise.all(members.map(async (member) => {
+      if (!member || typeof member.id !== "string" || typeof member.providerId !== "string") return null;
+      const base = ensureCapabilityService().getRecord(member.providerId);
+      let record = base;
+      if (member.profileKey) {
+        const service = accountService(member.providerId);
+        if (!service || !base) return null;
+        try { record = await service.discover(member.profileKey, base, { force }); } catch { return null; }
+      }
+      if (!record) return null;
+      const published = toPublicProviders([record])[0];
+      return { ...published, id: member.id, providerId: member.providerId,
+        profileKey: member.profileKey || "", name: member.name || published.name,
+        mainEligible: canSelectMainAgent(member.id, defaults, members) };
+    }));
+    return [...providers, ...memberProviders.filter(Boolean)];
   }
 
   function validateModelDefaults(saved, changes) {
     return updateModelDefaults(saved, changes, ensureCapabilityService());
+  }
+
+  function validateTeamModels(members) {
+    return validateTeamMemberModels(members, (member) => participantRecord({ agents: { [member.id]: member } }, member.id));
   }
 
   function requireSession(sessionId) {
@@ -622,11 +644,22 @@ function createChatFeature(options) {
     const agents = configuredAgents(meta, agentId, patch);
     if (patch?.isMain === true) {
       const candidate = buildRoomAgents({ ...meta, agents }).find(agent => agent.id === agentId);
-      if (!candidate?.available || candidate.hidden || candidate.id !== candidate.providerId ||
-          !canSelectMainAgent(agentId)) throw new Error(uiText("로그인이 필요합니다."));
+      const mainCandidates = Object.entries(agents).map(([id, config]) => ({ id, providerId: id,
+        ...config, ...(id === agentId ? { enabled: true } : {}) }));
+      if (!candidate?.available || candidate.hidden || !canSelectMainAgent(agentId, undefined, mainCandidates)) {
+        throw new Error(uiText("로그인이 필요합니다."));
+      }
       agents[agentId].enabled = true;
     }
-    services.store.updateMeta(sessionId, { agents, ...(patch?.isMain === true ? { mainAgentId: agentId } : {}) });
+    const mainAgentIds = Array.isArray(meta.mainAgentIds) ? [...meta.mainAgentIds] : meta.mainAgentId ? [meta.mainAgentId] : [];
+    if (typeof patch?.isMain === "boolean") {
+      const nextMainAgentIds = patch.isMain
+        ? [...new Set([...mainAgentIds, agentId])]
+        : mainAgentIds.filter((id) => id !== agentId);
+      services.store.updateMeta(sessionId, { agents, mainAgentIds: nextMainAgentIds, mainAgentId: nextMainAgentIds[0] || "" });
+    } else {
+      services.store.updateMeta(sessionId, { agents });
+    }
     refreshRoomAgents(sessionId);
     broadcast("chat:sessions-changed", sessionsPayload());
   }
@@ -976,7 +1009,7 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses, ...closing]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults,
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, validateTeamModels,
     mainAgentChoices, canSelectMainAgent, refreshAgents, updateUsageMini, updateUsageWarningThreshold, resetMemoryEmbeddings, shutdown };
 }
 

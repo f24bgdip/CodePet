@@ -53,17 +53,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     return element;
   }
 
-  function createBoltIcon() {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", "m13 2-8 12h6l-1 8 9-13h-6l1-7Z");
-    svg.appendChild(path);
-    return svg;
-  }
-
   function hideError() {
     clearTimeout(toastTimer);
     toastElement.hidden = true;
@@ -100,7 +89,12 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
   function replaceOptions(select, options, selectedValue) {
     select.replaceChildren(...options);
-    select.value = selectedValue || "";
+    if (Array.isArray(selectedValue)) {
+      const selected = new Set(selectedValue);
+      for (const option of options) option.selected = selected.has(option.value);
+    } else {
+      select.value = selectedValue || "";
+    }
   }
 
   function setSegmentedValue(selector, dataAttr, value) {
@@ -122,7 +116,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $,
     $$,
     createElement,
-    createBoltIcon,
     replaceOptions,
     setSegmentedValue,
     hideError,
@@ -162,8 +155,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   const renderMainAgentChoice = () => agentsController.renderMainAgentChoice();
   const renderChatDefaults = () => agentsController.renderChatDefaults();
   const renderArtworkPreview = () => agentsController.renderArtworkPreview();
-  const syncProviderArtwork = (select, id) => agentsController.syncProviderArtwork(select, id);
-  const fillChatModelChoices = (group, model, effort) => agentsController.fillChatModelChoices(group, model, effort);
   const syncTaskbarControls = (batch) => accountsUsageController.syncTaskbarControls(batch);
   const renderAccounts = () => accountsUsageController.renderAccounts();
   const renderUsage = () => accountsUsageController.renderUsage();
@@ -429,54 +420,11 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       applyAppearance(currentThemePreviewPayload(), selectedFont);
     }
 
-    if (Object.hasOwn(batch, "chatPetKeys")) {
-      for (const providerId of Object.keys(batch.chatPetKeys || {})) {
-        if (hasPendingKey("chatPetKeys", providerId)) continue;
-        const select = $$(`[data-chat-pet-provider]`).find((item) => item.dataset.chatPetProvider === providerId);
-        if (!select) continue;
-        syncProviderArtwork(select, providerId);
-      }
-    }
-    if (Object.hasOwn(batch, "chatAgentDefaults")) {
-      for (const [providerId, fields] of Object.entries(batch.chatAgentDefaults || {})) {
-        const group = $$(`[data-chat-provider]`).find((item) => item.dataset.chatProvider === providerId);
-        if (!group) continue;
-        for (const fieldName of Object.keys(fields || {})) {
-          if (hasPendingKey("chatAgentDefaults", providerId, fieldName)) continue;
-          const input = group.querySelector(`input[name="${fieldName}"]`);
-          if (!input) continue;
-          const committed = state.chatAgentDefaults?.[providerId]?.[fieldName] || "";
-          if (fieldName === "hidden") {
-            input.checked = input.defaultChecked = committed !== true;
-            continue;
-          }
-          input.value = committed;
-          input.defaultValue = committed;
-        }
-      }
-    }
-    if (Object.hasOwn(batch, "chatModelDefaults")) {
-      for (const providerId of Object.keys(batch.chatModelDefaults || {})) {
-        if (hasPendingKey("chatModelDefaults", providerId)) continue;
-        const group = $$(`[data-chat-provider]`).find((item) => item.dataset.chatProvider === providerId);
-        if (!group) continue;
-        const modelSelect = group.querySelector('[name="model"]');
-        const effortSelect = group.querySelector('[name="effort"]');
-        const fastInput = group.querySelector('[name="fastMode"]');
-        const savedDefaults = state.chatModelDefaults?.[providerId];
-        const committedModel = savedDefaults?.model || "default";
-        const committedEffort = savedDefaults?.effort || "default";
-        modelSelect.dataset.savedValue = committedModel;
-        effortSelect.dataset.savedValue = committedEffort;
-        fillChatModelChoices(group, committedModel, committedEffort);
-        if (fastInput) {
-          fastInput.checked = savedDefaults?.fastMode === true;
-          fastInput.defaultChecked = fastInput.checked;
-        }
-      }
-    }
+    if (revert && Object.hasOwn(batch, "chatTeamDefaults") && !hasPendingKey("chatTeamDefaults")) renderChatDefaults();
     if (Object.hasOwn(batch, "memoryEmbeddings") && !hasPendingKey("memoryEmbeddings")) renderMemorySearch();
-    if (Object.hasOwn(batch, "chatMainAgent") && !hasPendingKey("chatMainAgent")) renderMainAgentChoice();
+    if ((Object.hasOwn(batch, "chatMainAgent") || Object.hasOwn(batch, "chatMainAgents")) &&
+        !hasPendingKey("chatMainAgent") && !hasPendingKey("chatMainAgents")) renderMainAgentChoice();
+    if (Object.hasOwn(batch, "chatDefaultAccountParticipants") && !hasPendingKey("chatDefaultAccountParticipants")) renderChatDefaults();
     if (Object.hasOwn(batch, "chatAutoDelegate") && !hasPendingKey("chatAutoDelegate")) {
       if ($("#auto-delegate")) $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
       if ($("#auto-delegate-threshold")) $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);
@@ -565,8 +513,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       generalDraft.notifyOnComplete = $("#notify-on-complete").checked;
       void queueSettingsSave({ notifyOnComplete: generalDraft.notifyOnComplete });
     });
+    $("#register-provider")?.addEventListener("change", agentsController.syncRegistrationAccounts);
+    $("#add-team-member")?.addEventListener("click", agentsController.addMember);
     $("#default-main-agent")?.addEventListener("change", () => {
-      void queueSettingsSave({ chatMainAgent: $("#default-main-agent").value });
+      agentsController.selectMainMembers([...$("#default-main-agent").selectedOptions].map((option) => option.value).filter(Boolean));
     });
     $("#default-tool-auto-approve")?.addEventListener("change", async (event) => {
       const toggle = event.currentTarget;

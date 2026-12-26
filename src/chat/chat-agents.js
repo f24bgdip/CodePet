@@ -69,9 +69,17 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
 }
 
 function roomAgentsFromCapabilities(records, sessionAgents = {}, permissionMode = "chat", defaults = {}, modelDefaults = {}, threadFastMode) {
-  const agents = (records || []).map((record) =>
-    roomAgentFromCapability(record, sessionAgents[record.id] || {}, permissionMode, modelDefaults[record.providerId || record.id], threadFastMode)
-  );
+  const agents = (records || []).map((record) => {
+    const config = sessionAgents[record.id] || {};
+    const providerDefaults = modelDefaults[record.providerId || record.id];
+    const defaultsForAgent = config.profileKey || Object.hasOwn(config, "fastMode") || config.model || config.effort ? {
+      ...providerDefaults,
+      model: config.model || providerDefaults?.model,
+      effort: config.effort || providerDefaults?.effort,
+      fastMode: typeof config.fastMode === "boolean" ? config.fastMode : providerDefaults?.fastMode,
+    } : providerDefaults;
+    return roomAgentFromCapability(record, config, permissionMode, defaultsForAgent, threadFastMode);
+  });
   const claimed = new Map(agents.flatMap((agent) => agent.aliases.map((alias) => [aliasKey(alias), agent.id])));
   for (const agent of agents) {
     if (agent.id !== agent.providerId) continue;

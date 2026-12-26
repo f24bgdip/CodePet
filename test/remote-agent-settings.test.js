@@ -27,11 +27,13 @@ test("paired mobile client manages the host roster, identities and main agent th
   assert.equal((await agents()).length, 4);
   assert.deepEqual((await agents()).filter(a => a.profileKey).map(a => a.profileKey).sort(), ["profile-api", "profile-local"]);
   await call("agentConfigure", { agentId: "claude", patch: { isMain: true, name: "Reviewer", mention: "review", character: "pepper" } });
-  const main = (await agents()).find(agent => agent.isMain);
-  assert.equal(main.id, "claude");
+  assert.deepEqual((await agents()).filter(agent => agent.isMain).map(agent => agent.id).sort(), ["claude", "codex"]);
+  const main = (await agents()).find(agent => agent.id === "claude");
   assert.equal(main.mention, "review");
   assert.equal(main.characterOverride, "pepper");
   await assert.rejects(call("agentRemove", { agentId: "claude" }));
+  await assert.rejects(call("agentRemove", { agentId: "codex" }));
+  await call("agentConfigure", { agentId: "codex", patch: { isMain: false } });
   await call("agentRemove", { agentId: "codex" });
   assert.equal((await agents()).length, 3);
   assert.equal(store.getConfig().activeSessionId, local);

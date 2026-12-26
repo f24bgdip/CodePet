@@ -92,3 +92,14 @@ test("fast mode defaults apply only to eligible models and the thread can overri
   assert.equal(agent.model, "default");
   assert.equal(agent.fastMode, true);
 });
+
+test("team member models are validated against each member's own catalog", () => {
+  const { validateTeamMemberModels } = require("../src/chat/chat-model-defaults");
+  const records = { a: codex, b: { ...codex, modelOptions: [{ id: "only", efforts: [] }] } };
+  const get = (member) => records[member.id];
+  const ok = [{ id: "a", model: "model-a", effort: "high" }, { id: "b", model: "only", effort: "default" }, { id: "c" }];
+  assert.equal(validateTeamMemberModels(ok, get), ok);
+  assert.throws(() => validateTeamMemberModels([{ id: "b", name: "Scribe", model: "model-a", effort: "default" }], get), /Scribe/);
+  assert.throws(() => validateTeamMemberModels([{ id: "a", model: "model-a", effort: "low", fastMode: true }], get), /고속 모드/);
+  assert.doesNotThrow(() => validateTeamMemberModels([{ id: "x", model: "default", effort: "default" }], () => null));
+});

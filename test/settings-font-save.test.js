@@ -17,19 +17,65 @@ function settingsHandler(saved, extras = {}) {
   return handler;
 }
 
-test("settings save accepts a visible signed-in main CLI or automatic selection only", async () => {
-  const saved = { chatMainAgent: "claude" };
+test("settings save accepts multiple visible signed-in main CLIs and legacy single values", async () => {
+  const saved = { chatMainAgent: "claude", chatMainAgents: ["claude"] };
   const handler = settingsHandler(saved, {
     chatFeature: { canSelectMainAgent: id => id !== "agy" }, uiText: text => text,
   });
-  for (const id of ["local-1", "agy", null]) {
-    assert.equal((await handler(null, { chatMainAgent: id })).ok, false);
+  for (const ids of [["local-1"], ["agy"], ["codex", "agy"]]) {
+    assert.equal((await handler(null, { chatMainAgents: ids })).ok, false);
     assert.equal(saved.chatMainAgent, "claude");
+    assert.deepEqual(saved.chatMainAgents, ["claude"]);
   }
+  assert.equal((await handler(null, { chatMainAgents: ["codex", "claude", "codex"] })).ok, true);
+  assert.deepEqual(saved.chatMainAgents, ["codex", "claude"]);
+  assert.equal(saved.chatMainAgent, "codex");
+  assert.equal((await handler(null, { chatMainAgents: [] })).ok, true);
+  assert.deepEqual(saved.chatMainAgents, []);
+  assert.equal(saved.chatMainAgent, "");
   for (const id of ["codex", ""]) {
     assert.equal((await handler(null, { chatMainAgent: id })).ok, true);
     assert.equal(saved.chatMainAgent, id);
+    assert.deepEqual(saved.chatMainAgents, id ? [id] : []);
   }
+});
+
+test("settings save persists multiple registered team mains and a legacy first value", async () => {
+  const saved = {};
+  const members = [
+    { id: "writer", providerId: "agy", enabled: true },
+    { id: "reviewer", providerId: "codex", enabled: true },
+    { id: "account", providerId: "codex", profileKey: "work", enabled: true },
+  ];
+  const handler = settingsHandler(saved, {
+    chatFeature: {
+      canSelectMainAgent: id => id !== "disabled",
+      validateTeamModels() {},
+      refreshAgents() {},
+    }, uiText: text => text,
+  });
+  const result = await handler(null, { chatTeamDefaults: { members,
+    mainMemberIds: ["writer", "reviewer", "account", "writer"] } });
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(saved.chatTeamDefaults.mainMemberIds, ["writer", "reviewer", "account"]);
+  assert.equal(saved.chatTeamDefaults.mainMemberId, "writer");
+  assert.deepEqual(saved.chatMainAgents, ["agy", "codex"]);
+  assert.equal(saved.chatMainAgent, "agy");
+  const legacy = await handler(null, { chatTeamDefaults: { members, mainMemberId: "reviewer" } });
+  assert.equal(legacy.ok, true, legacy.error);
+  assert.deepEqual(saved.chatTeamDefaults.mainMemberIds, ["reviewer"]);
+  assert.equal(saved.chatTeamDefaults.mainMemberId, "reviewer");
+});
+
+test("settings save retains enabled Antigravity account participants", async () => {
+  const saved = {};
+  const handler = settingsHandler(saved, { chatFeature: { refreshAgents() {} } });
+  const participant = { providerId: "agy", profileKey: "agy-account", enabled: true,
+    name: "Antigravity 1", mention: "agy-1", model: "claude-sonnet-5-5-high", effort: "high", character: "", fastMode: false };
+  assert.equal((await handler(null, { chatDefaultAccountParticipants: [participant] })).ok, true);
+  assert.deepEqual(saved.chatDefaultAccountParticipants, [participant]);
+  await handler(null, { chatDefaultAccountParticipants: saved.chatDefaultAccountParticipants });
+  assert.deepEqual(saved.chatDefaultAccountParticipants, [participant]);
 });
 
 test("settings save waits for font discovery only when selecting a different font", async () => {

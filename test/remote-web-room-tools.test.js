@@ -18,7 +18,7 @@ async function phone(t, fixture) {
 test("remote room creation and participant changes never inherit the host tool approval default", async t => {
   const fixture = await remoteSettingsFixture(t, { participants: true,
     general: { defaultPermissionMode: "workspace-write", defaultToolAutoApprove: true } });
-  const { store, root, ipc } = fixture;
+  const { store, root, ipc, activatePeer } = fixture;
   const { id: projectId } = store.createProject(root);
   const { client, call } = await phone(t, fixture);
   const local = await ipc("sessions:create", { projectId });
@@ -33,6 +33,8 @@ test("remote room creation and participant changes never inherit the host tool a
     assert.ok(!meta.agents.codex.autoApprove);
   }
   await call("sessionsSelect", { sessionId: local.activeSessionId });
+  activatePeer();
+  await call("agentRemove", { sessionId: local.activeSessionId, agentId: "claude" });
   await call("agentAdd", { sessionId: local.activeSessionId, providerId: "claude", profileKey: "" });
   assert.ok(!store.readMeta(local.activeSessionId).agents.claude.autoApprove);
   const sessionId = local.activeSessionId;

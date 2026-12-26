@@ -51,4 +51,21 @@ function updateModelDefaults(saved, changes, { defs, getRecord }) {
   return defaults;
 }
 
-module.exports = { inheritedModelSelection, requestedModelSelection, resolveModelSelection, updateModelDefaults };
+// Registered team members carry their own model/effort/fastMode. Validate each
+// against the catalog of its own (providerId, profileKey) record, not the provider's.
+function validateTeamMemberModels(members, getRecord) {
+  for (const member of members || []) {
+    const { model = "default", effort = "default", fastMode = false } = member;
+    if (model === "default" && effort === "default" && !fastMode) continue;
+    const label = member.name || member.id;
+    const record = getRecord(member) || {};
+    const error = selectionError(record, model, effort);
+    if (error) throw new Error(`${label} · ${error}`);
+    if (fastMode && !fastModeOption(record, model)) {
+      throw new Error(uiText`${label} · 고속 모드를 지원하는 모델을 선택해 주세요.`);
+    }
+  }
+  return members;
+}
+
+module.exports = { inheritedModelSelection, requestedModelSelection, resolveModelSelection, updateModelDefaults, validateTeamMemberModels };

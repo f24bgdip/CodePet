@@ -135,10 +135,11 @@
         if (character.value !== (agent.characterOverride || "")) patch.character = character.value;
         if (Object.keys(patch).length) configure(patch);
       }, true));
+      if (agent.providerId !== "local" && (agent.isMain || agent.available)) {
+        actions.append(ui.actionButton(uiText(agent.isMain ? "메인에서 해제" : "메인으로 지정"), locked,
+          () => configure({ isMain: !agent.isMain })));
+      }
       if (!agent.isMain) {
-        if (agent.id === agent.providerId && agent.available && agent.providerId !== "local") {
-          actions.append(ui.actionButton(uiText("메인으로 지정"), locked, () => configure({ isMain: true })));
-        }
         actions.append(ui.actionButton(uiText("이 방에서 빼기"), locked,
           () => void participantAction(editor, "agentRemove", { agentId: agent.id })));
       }

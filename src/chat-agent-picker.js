@@ -266,16 +266,16 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
       window.chatApi.openPetSettings();
     });
     if (agent.providerId !== "local") root.append(petSettings);
-    if (canEdit && !agent.isMain && isDefaultCliAgent(agent) && provider.available) {
+    if (canEdit && isMainSelectableAgent(agent) && (agent.isMain || (agent.available && provider.available))) {
       const makeMain = document.createElement("button");
       makeMain.type = "button";
       makeMain.className = "button";
-      makeMain.textContent = uiText("메인으로 지정");
-      makeMain.title = uiText("멘션 없이 보낸 메시지에 이 에이전트가 답합니다");
+      makeMain.textContent = agent.isMain ? uiText("메인에서 해제") : uiText("메인으로 지정");
+      makeMain.title = agent.isMain ? uiText("이 에이전트를 메인 응답자에서 제외합니다") : uiText("멘션 없이 보낸 메시지에 이 에이전트가 답합니다");
       makeMain.disabled = Boolean(turnState.current);
       makeMain.addEventListener("click", async () => {
         makeMain.disabled = true;
-        const result = await configureAgent(agentId, { isMain: true });
+        const result = await configureAgent(agentId, { isMain: !agent.isMain });
         if (result && activeSessionId === sessionId) closePopover();
         else makeMain.disabled = Boolean(turnState.current);
       });

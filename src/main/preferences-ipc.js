@@ -106,13 +106,92 @@ function registerPreferencesIpc({
         return { ok: false, error: error.message };
       }
     }
-    if (Object.hasOwn(next, "chatMainAgent")) {
-      const id = next.chatMainAgent;
-      if (id !== "" && (!PROVIDER_DEFS.some(def => def.id === id) ||
+    if (Object.hasOwn(next, "chatMainAgents") || Object.hasOwn(next, "chatMainAgent")) {
+      if (Object.hasOwn(next, "chatMainAgents") && !Array.isArray(next.chatMainAgents)) {
+        return { ok: false, error: uiText("메인 참가자 설정을 확인해 주세요.") };
+      }
+      if (!Object.hasOwn(next, "chatMainAgents") && typeof next.chatMainAgent !== "string") {
+        return { ok: false, error: uiText("메인 참가자 설정을 확인해 주세요.") };
+      }
+      const requested = Array.isArray(next.chatMainAgents) ? next.chatMainAgents
+        : typeof next.chatMainAgent === "string" && next.chatMainAgent ? [next.chatMainAgent] : [];
+      const ids = [...new Set(requested.filter((id) => typeof id === "string" && id))];
+      if (ids.some((id) => !PROVIDER_DEFS.some((def) => def.id === id) ||
           !chatFeature.canSelectMainAgent(id, patch.chatAgentDefaults || previousSettings.chatAgentDefaults))) {
         return { ok: false, error: uiText("로그인이 필요합니다.") };
       }
-      patch.chatMainAgent = id;
+      patch.chatMainAgents = ids;
+      patch.chatMainAgent = ids[0] || "";
+    }
+    if (Object.hasOwn(next, "chatTeamDefaults")) {
+      const team = next.chatTeamDefaults;
+      if (!team || typeof team !== "object" || Array.isArray(team) || !Array.isArray(team.members)) {
+        return { ok: false, error: uiText("팀 참가자 설정을 확인해 주세요.") };
+      }
+      const members = [];
+      const ids = new Set();
+      for (const item of team.members) {
+        if (!item || typeof item !== "object" || Array.isArray(item) || typeof item.id !== "string" ||
+            !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(item.id) || ids.has(item.id) ||
+            !PROVIDER_DEFS.some((provider) => provider.id === item.providerId) ||
+            (item.profileKey !== undefined && typeof item.profileKey !== "string")) continue;
+        ids.add(item.id);
+        const cleanText = (value, max) => typeof value === "string"
+          ? value.replace(/[\r\n\t]/g, " ").trim().slice(0, max) : "";
+        members.push({
+          id: item.id,
+          providerId: item.providerId,
+          profileKey: typeof item.profileKey === "string" ? item.profileKey.trim().slice(0, 200) : "",
+          name: cleanText(item.name, 40),
+          mention: cleanText(item.mention, 40).replace(/^@/, ""),
+          character: isCharacter(item.character) ? item.character : "",
+          model: cleanText(item.model, 100) || "default",
+          effort: cleanText(item.effort, 40) || "default",
+          fastMode: item.fastMode === true,
+          enabled: item.enabled !== false,
+        });
+      }
+      const mainMemberIds = [...new Set((Array.isArray(team.mainMemberIds) ? team.mainMemberIds
+        : typeof team.mainMemberId === "string" && team.mainMemberId ? [team.mainMemberId] : [])
+        .filter((id) => typeof id === "string" && id))];
+      if (mainMemberIds.some((id) => !members.some((member) => member.id === id && member.enabled) ||
+          !chatFeature.canSelectMainAgent(id, patch.chatAgentDefaults || previousSettings.chatAgentDefaults, members))) {
+        return { ok: false, error: uiText("선택한 메인 참가자를 사용할 수 없습니다.") };
+      }
+      try {
+        chatFeature.validateTeamModels(members.filter((member) => member.enabled));
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+      patch.chatTeamDefaults = { members, mainMemberIds, mainMemberId: mainMemberIds[0] || "" };
+      patch.chatMainAgents = [...new Set(mainMemberIds.map((id) => members.find((member) => member.id === id))
+        .filter((member) => member && !member.profileKey).map((member) => member.providerId))];
+      patch.chatMainAgent = patch.chatMainAgents[0] || "";
+    }
+    if (Object.hasOwn(next, "chatDefaultAccountParticipants")) {
+      if (!Array.isArray(next.chatDefaultAccountParticipants)) {
+        return { ok: false, error: uiText("초기 참가 계정 설정을 확인해 주세요.") };
+      }
+      const seen = new Set();
+      patch.chatDefaultAccountParticipants = [];
+      for (const item of next.chatDefaultAccountParticipants) {
+        if (!item || typeof item !== "object" || !["codex", "claude", "agy"].includes(item.providerId) ||
+            typeof item.profileKey !== "string" || !item.profileKey.trim()) continue;
+        const key = `${item.providerId}:${item.profileKey}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        patch.chatDefaultAccountParticipants.push({
+          providerId: item.providerId,
+          profileKey: item.profileKey,
+          enabled: item.enabled !== false,
+          name: typeof item.name === "string" ? item.name.replace(/[\r\n\t]/g, " ").trim().slice(0, 40) : "",
+          mention: typeof item.mention === "string" ? item.mention.replace(/^@/, "").trim().slice(0, 40) : "",
+          model: typeof item.model === "string" ? item.model.trim().slice(0, 100) : "default",
+          effort: typeof item.effort === "string" ? item.effort.trim().slice(0, 40) : "default",
+          character: isCharacter(item.character) ? item.character : "",
+          fastMode: item.fastMode === true,
+        });
+      }
     }
     if (next.chatAutoDelegate && typeof next.chatAutoDelegate === "object" && !Array.isArray(next.chatAutoDelegate)) {
       patch.chatAutoDelegate = normalizeAutoDelegate(next.chatAutoDelegate);
@@ -151,7 +230,7 @@ function registerPreferencesIpc({
       localeChanged = uiI18n.locale !== previousLocale;
     }
     if (patch.autoUpdate === true) checkForAutomaticUpdate();
-    if (patch.chatAgentDefaults || patch.chatModelDefaults) chatFeature.refreshAgents();
+    if (patch.chatAgentDefaults || patch.chatModelDefaults || patch.chatDefaultAccountParticipants || patch.chatTeamDefaults) chatFeature.refreshAgents();
     const effectiveWorkMode = Object.hasOwn(patch, "workMode") ? patch.workMode : Boolean(previousSettings.workMode);
     const effectiveHidePet = Object.hasOwn(patch, "hideDesktopPet") ? patch.hideDesktopPet : Boolean(previousSettings.hideDesktopPet);
     if (Object.hasOwn(patch, "workMode") || Object.hasOwn(patch, "hideDesktopPet")) {

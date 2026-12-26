@@ -24,6 +24,7 @@ async function remoteSettingsFixture(t, { participants = false, general = {} } =
   if (participants) {
     records[0].authStatus = "authenticated";
     records.push({ ...records[0], id: "claude", name: "Claude", aliases: ["claude"] });
+    records[1].authStatus = "unauthenticated";
     store.updateMeta(sessionId, { mainAgentId: "codex", agents: { codex: {} } });
   }
   t.mock.method(capabilities, "createCapabilityService", () => ({
@@ -89,7 +90,8 @@ async function remoteSettingsFixture(t, { participants = false, general = {} } =
       grant: enabled => ipc("remote:setAutoApproveAccess", { deviceId: paired.deviceId, enabled }),
     };
   }
-  return { store, local, sessionId, pair, ipc, events, root };
+  return { store, local, sessionId, pair, ipc, events, root,
+    activatePeer: () => { const peer = records.find(({ id }) => id === "claude"); if (peer) peer.authStatus = "authenticated"; } };
 }
 
 module.exports = { remoteSettingsFixture };

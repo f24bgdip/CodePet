@@ -396,8 +396,7 @@ test("Live 창은 CSS 로드 순서를 통일하고 메뉴 아이콘에 SVG를 �
 });
 
 test("텍스트 입력 설정은 input이 아닌 change(변경 확정) 시점에 저장한다", () => {
-  assert.match(settingsJs, /nameInput\.addEventListener\("change"/);
-  assert.match(settingsJs, /mentionInput\.addEventListener\("change"/);
+  // Member identity fields are exercised through their change handlers below.
   assert.match(settingsJs, /\$\("#accent-color"\)\.addEventListener\("change"/);
   assert.match(settingsJs, /\$\("#ui-font-size"\)\.addEventListener\("change"/);
   assert.match(settingsJs, /bgInput\.addEventListener\("change"/);
@@ -506,6 +505,30 @@ test("taskbar display controls expose saved choices only on supported hosts and 
   assert.equal(group.hidden, true);
 });
 
+test("the first saved AGY profile is displayed as Scribe even when its label is an email", () => {
+  const createElement = (tag, className = "", textContent = "") => ({
+    tag, className, textContent, children: [], dataset: {},
+    append(...items) { this.children.push(...items); },
+    appendChild(item) { this.children.push(item); },
+    addEventListener() {},
+  });
+  const controller = createSettingsAccountsUsage({
+    createElement,
+    api: {},
+    $: () => createElement("div"),
+    $$: () => [],
+    getState: () => ({ providers: [] }),
+    setButtonBusy() {}, showError() {}, responseError: (_response, fallback) => fallback,
+    hasPendingKey: () => false, queueSettingsSave() {},
+  });
+  const group = controller.createProviderGroup({ id: "agy", label: "Antigravity", accounts: [
+    { key: "agy-profile", label: "writer@example.test", active: false },
+  ] });
+  const find = (node, className) => node.className === className ? node : node.children.map(child => find(child, className)).find(Boolean);
+  assert.equal(find(group, "account-avatar").textContent, "S");
+  assert.equal(find(group, "list-copy").children[0].children[0].textContent, "Scribe");
+});
+
 test("Copilot sign-in appears in the connected services list without a fake saved-account state", async () => {
   const createElement = (tag, className = "", textContent = "") => ({
     tag, className, textContent, children: [], dataset: {},
@@ -540,26 +563,98 @@ test("Copilot sign-in appears in the connected services list without a fake save
   assert.ok(find(copilot, "터미널에서 Copilot 로그인을 완료한 뒤 CLI를 다시 탐지해 주세요."));
 });
 
-test("the first saved AGY profile is displayed as Scribe even when its label is an email", () => {
-  const createElement = (tag, className = "", textContent = "") => ({
-    tag, className, textContent, children: [], dataset: {},
-    append(...items) { this.children.push(...items); },
-    appendChild(item) { this.children.push(item); },
-    addEventListener() {},
+test("registered members retain their identity and main selection through connection changes, reordering and removal", () => {
+  const originalOption = global.Option;
+  const originalArtwork = global.codepetChatArtwork;
+  global.Option = class Option { constructor(label, value) { this.label = label; this.value = value; this.disabled = false; } };
+  global.codepetChatArtwork = {
+    isCharacter: () => false,
+    avatarArtwork: () => null,
+    characterSelect: () => makeNode("select"),
+  };
+  function makeNode(tag = "div", className = "", textContent = "") {
+    return {
+      tag, className, textContent, children: [], dataset: {},
+    append(...items) { for (const item of items) { item.parentElement = this; this.children.push(item); } },
+    appendChild(item) { item.parentElement = this; this.children.push(item); },
+      addEventListener(type, handler) { this[type] = handler; }, setAttribute() {},
+      closest() { return this.parentElement; },
+      replaceChildren(...items) { this.children = items; },
+      querySelector(selector) {
+        const name = selector.match(/\[name="([^"]+)"\]/)?.[1];
+        const visit = (node) => node.name === name ? node : node.children.map(visit).find(Boolean);
+        return visit(this);
+      },
+    };
+  }
+  const panel = makeNode();
+  const elements = new Map(["#default-main-agent", "#register-provider", "#register-account", "#add-team-member"].map(id => [id, makeNode()]));
+  elements.set("#chat-pets", panel);
+  const saved = [];
+  const agents = createSettingsAgents({
+    uiText: value => value,
+    getState: () => ({
+      chatPetProviders: [{ id: "agy", name: "Antigravity" }, { id: "codex", name: "Codex" }],
+      chatProviderChoices: [
+        { id: "agy", name: "Antigravity" }, { id: "codex", name: "Codex" },
+        { id: "copilot", name: "GitHub Copilot" }, { id: "claude", name: "Claude" },
+      ],
+      providers: [
+        { id: "codex", label: "Codex", accounts: [{ key: "second", label: "Work" }] },
+        { id: "agy", label: "AGY", accounts: [{ key: "agy-work", label: "AGY account" }] },
+      ],
+      chatTeamDefaults: { members: [{ id: "writer", providerId: "agy", name: "Scribe", mention: "scribe", enabled: true }],
+        mainMemberId: "writer" },
+    }),
+    $: selector => elements.get(selector),
+    createElement: makeNode,
+    replaceOptions: (select, options, value) => {
+      select.options = options;
+      if (Array.isArray(value)) {
+        for (const option of options) option.selected = value.includes(option.value);
+        select.value = value[0] || "";
+      } else select.value = value;
+    },
+    queueSettingsSave: patch => saved.push(patch),
   });
-  const controller = createSettingsAccountsUsage({
-    createElement,
-    api: {},
-    $: () => createElement("div"),
-    $$: () => [],
-    getState: () => ({ providers: [] }),
-    setButtonBusy() {}, showError() {}, responseError: (_response, fallback) => fallback,
-    hasPendingKey: () => false, queueSettingsSave() {},
-  });
-  const group = controller.createProviderGroup({ id: "agy", label: "Antigravity", accounts: [
-    { key: "agy-profile", label: "writer@example.test", active: false },
-  ] });
-  const find = (node, className) => node.className === className ? node : node.children.map(child => find(child, className)).find(Boolean);
-  assert.equal(find(group, "account-avatar").textContent, "S");
-  assert.equal(find(group, "list-copy").children[0].children[0].textContent, "Scribe");
+  try {
+    agents.renderChatDefaults();
+    assert.deepEqual(elements.get("#register-provider").options.map(option => option.label),
+      ["Antigravity", "Codex", "GitHub Copilot", "Claude"]);
+    assert.equal(panel.children.length, 1);
+    const change = (row, name, value) => {
+      const input = row.querySelector(`[name="${name}"]`);
+      input.value = value;
+      input.change();
+    };
+    change(panel.children[0], "providerId", "codex");
+    change(panel.children[0], "profileKey", "second");
+    change(panel.children[0], "name", "Writer");
+    change(panel.children[0], "mention", "@writer");
+    assert.equal(saved.at(-1).chatTeamDefaults.members[0].mention, "writer");
+    assert.equal(saved.at(-1).chatTeamDefaults.members[0].profileKey, "second");
+    assert.equal(saved.at(-1).chatTeamDefaults.members[0].id, "writer");
+    assert.deepEqual(saved.at(-1).chatTeamDefaults.mainMemberIds, ["writer"]);
+    assert.deepEqual(saved.at(-1).chatMainAgents, []);
+    elements.get("#register-provider").value = "agy";
+    agents.syncRegistrationAccounts();
+    agents.addMember();
+    assert.equal(panel.children.length, 2);
+    const addedId = panel.children[1].dataset.memberId;
+    const addedMainToggle = panel.children[1].querySelector('[name="main"]');
+    addedMainToggle.checked = true;
+    addedMainToggle.change();
+    assert.deepEqual(saved.at(-1).chatTeamDefaults.mainMemberIds, ["writer", addedId]);
+    assert.deepEqual(saved.at(-1).chatMainAgents, ["agy"]);
+    const action = (row, text) => row.children[1].children.find(button => button.textContent === text).click();
+    action(panel.children[0], "아래로 이동");
+    assert.equal(saved.at(-1).chatTeamDefaults.members[1].id, "writer");
+    assert.equal(saved.at(-1).chatTeamDefaults.mainMemberId, "writer");
+    action(panel.children[1], "삭제");
+    assert.equal(saved.at(-1).chatTeamDefaults.members.length, 1);
+    assert.deepEqual(saved.at(-1).chatTeamDefaults.mainMemberIds, [addedId]);
+  } finally {
+    if (originalOption === undefined) delete global.Option; else global.Option = originalOption;
+    if (originalArtwork === undefined) delete global.codepetChatArtwork; else global.codepetChatArtwork = originalArtwork;
+  }
 });

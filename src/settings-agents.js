@@ -15,7 +15,6 @@
       $,
       $$,
       createElement,
-      createBoltIcon,
       replaceOptions,
       setButtonBusy,
       hideError,
@@ -27,9 +26,14 @@
     const doc = ctx.document || globalThis.document;
     const EventCtor = ctx.CustomEvent || globalThis.CustomEvent;
     const chatModelCatalog = new Map();
+    let team = { members: [], mainMemberIds: [], mainMemberId: "" };
+
+    function catalogKey(providerId, profileKey = "") {
+      return JSON.stringify([providerId, profileKey]);
+    }
 
     function fillChatModelChoices(group, model, effort) {
-      const provider = chatModelCatalog.get(group.dataset.chatProvider);
+      const provider = chatModelCatalog.get(catalogKey(group.dataset.chatProvider, group.dataset.profileKey));
       const models = provider?.modelOptions || [];
       const modelSelect = group.querySelector('[name="model"]');
       const effortSelect = group.querySelector('[name="effort"]');
@@ -60,7 +64,7 @@
       const fast = group.querySelector('[name="fastMode"]');
       if (fast) {
         fast.disabled = !provider?.fastModels?.includes(model);
-        const label = fast.closest(".agent-fast-toggle");
+        const label = fast.closest("label");
         const title = fast.disabled ? uiText("고속 모드를 지원하는 모델을 선택하세요.") : uiText("고속 모드 · 사용량·요금이 더 높을 수 있습니다.");
         fast.title = title;
         if (label) label.title = title;
@@ -77,7 +81,8 @@
         const response = await api.chatModels(force);
         if (!response?.ok) throw new Error(responseError(response, uiText("모델 목록을 불러오지 못했습니다.")));
         chatModelCatalog.clear();
-        for (const provider of response.data) chatModelCatalog.set(provider.id, provider);
+        for (const provider of response.data) chatModelCatalog.set(catalogKey(provider.providerId || provider.id, provider.profileKey), provider);
+        if (ctx.getState()) renderRegistrationProviders();
         for (const group of root.querySelectorAll("[data-chat-provider]")) {
           fillChatModelChoices(group, group.querySelector('[name="model"]').value, group.querySelector('[name="effort"]').value);
         }
@@ -90,38 +95,16 @@
       }
     }
 
-    // 로그인된 CLI만 메인으로 고를 수 있습니다. 저장값이 로그아웃된 CLI면 그대로 보여 주되 표시합니다.
     function renderMainAgentChoice() {
-      const state = ctx.getState();
       const select = $("#default-main-agent");
-      if (!select || !state) return;
-      const saved = state.chatMainAgent || "";
-      const options = (state.chatPetProviders || []).map(({ id, name, available }) => {
-        const option = new Option(available === false ? uiText`${name} (로그인 필요)` : name, id);
-        option.disabled = available === false && id !== saved;
-        return option;
-      });
-      // 빈 값은 "로그인된 첫 CLI"를 뜻합니다(chat-ipc의 메인 선택 규칙).
-      options.unshift(new Option(options.length ? uiText("자동 (로그인된 첫 CLI)") : uiText("사용 가능한 CLI 없음"), ""));
-      select.replaceChildren(...options);
-      select.value = options.some((option) => option.value === saved) ? saved : "";
-      select.disabled = options.length === 1;
-    }
-
-    function previewProviderArtwork(select, id) {
-      const portrait = select.parentElement.querySelector("img");
-      const art = globalThis.codepetChatArtwork.avatarArtwork(select.value || id);
-      portrait.hidden = !art;
-      if (art) portrait.src = art.src;
-    }
-
-    function syncProviderArtwork(select, id) {
-      const state = ctx.getState();
-      const character = state.chatAgentDefaults?.[id]?.character;
-      const pet = state.chatPetKeys?.[id];
-      select.value = globalThis.codepetChatArtwork.isCharacter(character) ? character
-        : state.pets.some(item => item.key === pet) ? "pet:" + pet : "";
-      previewProviderArtwork(select, id);
+      if (!select) return;
+      const candidates = team.members.filter(member => member.enabled !== false);
+      select.multiple = true;
+      replaceOptions(select,
+        candidates.map(member => new Option(member.name || member.mention || member.providerId, member.id)), team.mainMemberIds);
+      select.disabled = candidates.length === 0;
+      select.title = team.mainMemberIds.length
+        ? uiText("선택한 멤버가 모두 메인으로 응답합니다.") : uiText("선택하지 않으면 자동 선택합니다.");
     }
 
     function renderArtworkPreview() {
@@ -137,130 +120,241 @@
       }
     }
 
-    function renderChatDefaults() {
+    function connectionProviders() {
       const state = ctx.getState();
-      const groups = (state.chatPetProviders || []).map(({ id, name }) => {
-        const row = createElement("div", "agent-defaults-row");
-        row.dataset.chatProvider = id;
-
-        const cliCell = createElement("label", "agent-defaults-cli");
-        const cliName = createElement("span", "agent-defaults-cli-name", name);
-        const identity = state.chatAgentDefaults?.[id] || {};
-        const visibleInput = createElement("input");
-        visibleInput.type = "checkbox";
-        visibleInput.name = "hidden";
-        visibleInput.defaultChecked = identity.hidden !== true;
-        cliCell.title = uiText`${name} 기본 계정을 채팅과 한도 목록에 표시`;
-        visibleInput.setAttribute("aria-label", cliCell.title);
-        visibleInput.addEventListener("change", () => {
-          queueSettingsSave({ chatAgentDefaults: { [id]: { hidden: !visibleInput.checked } } });
+      const providers = new Map();
+      for (const item of state.chatProviderChoices || []) {
+        if (!item?.id) continue;
+        providers.set(item.id, { id: item.id, label: item.name || item.label || item.id, accounts: [] });
+      }
+      for (const item of state.providers || []) {
+        if (!item?.id) continue;
+        const prior = providers.get(item.id);
+        providers.set(item.id, { ...(prior || {}), ...item,
+          label: prior?.label || item.label || item.id,
+          accounts: item.accounts || prior?.accounts || [],
         });
-        cliCell.append(visibleInput, cliName);
-        const identityPair = createElement("div", "agent-defaults-pair");
-        const nameInput = createElement("input");
-        nameInput.type = "text";
-        nameInput.name = "name";
-        nameInput.maxLength = 40;
-        nameInput.placeholder = name;
-        nameInput.title = uiText`${name} 표시 이름`;
-        nameInput.setAttribute("aria-label", uiText`${name} 표시 이름`);
-        nameInput.defaultValue = identity.name || "";
-
-        const mentionInput = createElement("input");
-        mentionInput.type = "text";
-        mentionInput.name = "mention";
-        mentionInput.maxLength = 41;
-        mentionInput.spellcheck = false;
-        mentionInput.placeholder = `@${id}`;
-        mentionInput.title = uiText`${name} 호출명 (@)`;
-        mentionInput.setAttribute("aria-label", uiText`${name} 호출명`);
-        mentionInput.defaultValue = identity.mention || "";
-        identityPair.append(nameInput, mentionInput);
-
-        const petCell = createElement("div", "agent-defaults-pet-cell");
-        const artwork = globalThis.codepetChatArtwork;
-        const portrait = createElement("img", "character-preview");
-        portrait.alt = "";
-        const petSelect = artwork.characterSelect(identity.character, uiText("기본 프로필"), uiText);
-        petSelect.dataset.chatPetProvider = id;
-        petSelect.setAttribute("aria-label", name + " · " + uiText("프로필과 이모티콘"));
-        const petGroup = createElement("optgroup");
-        petGroup.label = uiText("채팅 펫");
-        for (const { key, label } of state.pets) petGroup.append(new Option(label, "pet:" + key));
-        if (petGroup.children.length) petSelect.append(petGroup);
-        petCell.append(portrait, petSelect);
-        syncProviderArtwork(petSelect, id);
-
-        const modelPair = createElement("div", "agent-defaults-model-pair");
-        const modelSelect = createElement("select");
-        modelSelect.name = "model";
-        modelSelect.setAttribute("aria-label", uiText`${name} 기본 모델`);
-        const effortSelect = createElement("select");
-        effortSelect.name = "effort";
-        effortSelect.setAttribute("aria-label", uiText`${name} 기본 추론`);
-        const savedDefaults = state.chatModelDefaults?.[id];
-        modelSelect.dataset.savedValue = savedDefaults?.model || "default";
-        effortSelect.dataset.savedValue = savedDefaults?.effort || "default";
-        modelPair.append(modelSelect, effortSelect);
-
-        const fastCell = createElement("div", "agent-fast-cell");
-        let fastInput = null;
-        if (id === "codex" || id === "claude") {
-          const fastLabel = createElement("label", "agent-fast-toggle");
-          fastLabel.title = uiText`${name} 고속 모드`;
-          fastInput = createElement("input");
-          fastInput.type = "checkbox";
-          fastInput.name = "fastMode";
-          fastInput.setAttribute("aria-label", uiText`${name} 고속 모드`);
-          fastInput.defaultChecked = savedDefaults?.fastMode === true;
-          fastLabel.append(fastInput, createBoltIcon());
-          fastCell.append(fastLabel);
-        } else {
-          fastCell.append(createElement("span", "agent-fast-na", "—"));
+      }
+      for (const record of chatModelCatalog.values()) {
+        if (!record.profileKey && !record.providerId && !providers.has(record.id)) {
+          providers.set(record.id, { id: record.id, label: record.name || record.id });
         }
+      }
+      return [...providers.values()];
+    }
 
-        row.append(cliCell, identityPair, petCell, modelPair, fastCell);
-        fillChatModelChoices(row, modelSelect.dataset.savedValue, effortSelect.dataset.savedValue);
-        const saveModelDefaults = () => {
-          queueSettingsSave({
-            chatModelDefaults: {
-              [id]: {
-                model: modelSelect.value,
-                effort: effortSelect.value,
-                fastMode: fastInput?.checked === true,
-              },
-            },
-          });
-        };
-        nameInput.addEventListener("change", () => {
-          if (nameInput.value === nameInput.defaultValue) return;
-          queueSettingsSave({ chatAgentDefaults: { [id]: { name: nameInput.value } } });
+    function accountsFor(provider) {
+      return [{ key: "", label: uiText("현재 CLI 로그인") },
+        ...(provider?.accounts || []).filter(account => account.key)];
+    }
+
+    function persistTeam(redraw = false, patch = {}) {
+      team.mainMemberIds = [...new Set(team.mainMemberIds.filter((id) =>
+        team.members.some((member) => member.id === id && member.enabled !== false)))];
+      team.mainMemberId = team.mainMemberIds[0] || "";
+      if (redraw) drawMembers();
+      else renderMainAgentChoice();
+      const chatMainAgents = [...new Set(team.mainMemberIds
+        .map((id) => team.members.find((member) => member.id === id))
+        .filter((member) => member && !member.profileKey).map((member) => member.providerId))];
+      queueSettingsSave({ ...patch, chatMainAgents,
+        chatTeamDefaults: { ...team, mainMemberIds: [...team.mainMemberIds], members: team.members.map(member => ({ ...member })) } });
+    }
+
+    function selectMainMember(id) {
+      team.mainMemberIds = id ? [id] : [];
+      persistTeam(true);
+    }
+
+    function selectMainMembers(ids) {
+      team.mainMemberIds = [...new Set((Array.isArray(ids) ? ids : []).filter((id) =>
+        team.members.some((member) => member.id === id && member.enabled !== false)))];
+      persistTeam(true);
+    }
+
+    function renderChatDefaults() {
+      const saved = ctx.getState().chatTeamDefaults;
+      const mainMemberIds = Array.isArray(saved?.mainMemberIds) ? saved.mainMemberIds
+        : saved?.mainMemberId ? [saved.mainMemberId] : [];
+      team = { mainMemberIds: [...new Set(mainMemberIds)], mainMemberId: mainMemberIds[0] || "",
+        members: (saved?.members || []).map(member => ({ ...member })) };
+      drawMembers();
+    }
+
+    function memberRow(member, index, providers) {
+      const row = createElement("div", "registered-member");
+      row.dataset.chatProvider = member.providerId;
+      row.dataset.profileKey = member.profileKey || "";
+      row.dataset.memberId = member.id;
+      const fields = createElement("div", "member-fields");
+      const actions = createElement("div", "member-actions");
+      row.append(fields, actions);
+
+      function field(label, input) {
+        const wrapper = createElement("label", "member-field");
+        wrapper.append(createElement("span", "", uiText(label)), input);
+        fields.append(wrapper);
+        return input;
+      }
+      function selectField(key, label) {
+        const select = createElement("select");
+        select.name = key;
+        return field(label, select);
+      }
+      function textField(key, label) {
+        const input = createElement("input");
+        input.name = key;
+        input.type = "text";
+        input.maxLength = key === "mention" ? 41 : 40;
+        input.value = member[key] || "";
+        input.addEventListener("change", () => {
+          member[key] = key === "mention" ? input.value.trim().replace(/^@/, "") : input.value.trim();
+          input.value = member[key];
+          persistTeam();
         });
-        mentionInput.addEventListener("change", () => {
-          if (mentionInput.value === mentionInput.defaultValue) return;
-          queueSettingsSave({ chatAgentDefaults: { [id]: { mention: mentionInput.value } } });
-        });
-        petSelect.addEventListener("change", () => {
-          const value = petSelect.value;
-          previewProviderArtwork(petSelect, id);
-          queueSettingsSave({
-            chatPetKeys: { [id]: value.startsWith("pet:") ? value.slice(4) : "" },
-            chatAgentDefaults: { [id]: { character: artwork.isCharacter(value) ? value : "" } },
-          });
-        });
-        modelSelect.addEventListener("change", () => {
-          const model = modelSelect.value;
-          const option = chatModelCatalog.get(id)?.modelOptions?.find((entry) => entry.id === model);
-          const effort = option?.efforts?.includes(effortSelect.value) ? effortSelect.value : "default";
-          fillChatModelChoices(row, model, effort);
-          if (fastInput?.disabled) fastInput.checked = false;
-          saveModelDefaults();
-        });
-        effortSelect.addEventListener("change", saveModelDefaults);
-        fastInput?.addEventListener("change", saveModelDefaults);
-        return row;
+        field(label, input);
+      }
+      function toggle(key, label, checked, change) {
+        const wrapper = createElement("label", "member-toggle");
+        const input = createElement("input");
+        input.type = "checkbox";
+        input.name = key;
+        input.checked = checked;
+        input.addEventListener("change", () => change(input.checked));
+        wrapper.append(input, createElement("span", "", uiText(label)));
+        actions.append(wrapper);
+        return input;
+      }
+      function button(label, action, disabled = false) {
+        const control = createElement("button", "text-button", uiText(label));
+        control.type = "button";
+        control.disabled = disabled;
+        control.addEventListener("click", action);
+        actions.append(control);
+      }
+
+      textField("name", "표시 이름");
+      textField("mention", "멘션");
+      const art = globalThis.codepetChatArtwork;
+      const character = art.characterSelect(member.character || "", uiText("기본 프로필"), uiText);
+      const state = ctx.getState();
+      const hasProviderPet = !member.profileKey && (state.pets || []).length > 0;
+      if (hasProviderPet) {
+        const pets = createElement("optgroup");
+        pets.label = uiText("채팅 펫");
+        for (const pet of state.pets) pets.append(new Option(pet.label, "pet:" + pet.key));
+        character.append(pets);
+        if (!member.character && state.chatPetKeys?.[member.providerId]) {
+          character.value = "pet:" + state.chatPetKeys[member.providerId];
+        }
+      }
+      field("캐릭터", character);
+      character.addEventListener("change", () => {
+        const value = character.value;
+        member.character = value.startsWith("pet:") ? "" : value;
+        const patch = hasProviderPet ? { chatPetKeys: { [member.providerId]: value.startsWith("pet:") ? value.slice(4) : "" } } : {};
+        persistTeam(false, patch);
       });
-      $("#chat-pets").replaceChildren(...groups);
+
+      const provider = selectField("providerId", "제공자");
+      const selected = providers.find(item => item.id === member.providerId);
+      const choices = providers.map(item => new Option(item.label, item.id));
+      if (!selected) choices.push(new Option(member.providerId, member.providerId));
+      replaceOptions(provider, choices, member.providerId);
+      const account = selectField("profileKey", "계정");
+      const accounts = accountsFor(selected);
+      if (member.profileKey && !accounts.some(item => item.key === member.profileKey)) {
+        accounts.push({ key: member.profileKey, label: uiText("계정 없음") });
+      }
+      replaceOptions(account, accounts.map(item => new Option(item.label || item.key, item.key)), member.profileKey || "");
+      const resetConnection = (providerId, profileKey) => {
+        Object.assign(member, { providerId, profileKey, model: "default", effort: "default", fastMode: false });
+        persistTeam(true);
+      };
+      provider.addEventListener("change", () => resetConnection(provider.value, ""));
+      account.addEventListener("change", () => resetConnection(member.providerId, account.value));
+      const model = selectField("model", "모델");
+      const effort = selectField("effort", "추론");
+      const fast = toggle("fastMode", "고속", member.fastMode === true, value => {
+        member.fastMode = value; persistTeam();
+      });
+      fillChatModelChoices(row, member.model || "default", member.effort || "default");
+      model.addEventListener("change", () => {
+        member.model = model.value;
+        member.effort = "default";
+        fillChatModelChoices(row, member.model, member.effort);
+        if (fast.disabled) member.fastMode = fast.checked = false;
+        persistTeam();
+      });
+      effort.addEventListener("change", () => { member.effort = effort.value; persistTeam(); });
+      toggle("enabled", "새 스레드 참여", member.enabled !== false, value => {
+        member.enabled = value;
+        if (!value) team.mainMemberIds = team.mainMemberIds.filter((id) => id !== member.id);
+        persistTeam(true);
+      });
+      const isMain = team.mainMemberIds.includes(member.id);
+      const mainChoice = (ctx.getState().chatPetProviders || []).find((choice) => choice.id === member.id) ||
+        (ctx.getState().chatPetProviders || []).find((choice) => choice.id === member.providerId);
+      const mainToggle = toggle("main", "메인 에이전트", isMain, value => {
+        if (value) member.enabled = true;
+        team.mainMemberIds = value
+          ? [...new Set([...team.mainMemberIds, member.id])]
+          : team.mainMemberIds.filter((id) => id !== member.id);
+        persistTeam(true);
+      });
+      mainToggle.disabled = member.enabled === false || (mainChoice?.available === false && !isMain);
+      const move = delta => {
+        team.members.splice(index, 1);
+        team.members.splice(index + delta, 0, member);
+        persistTeam(true);
+      };
+      button("위로 이동", () => move(-1), index === 0);
+      button("아래로 이동", () => move(1), index === team.members.length - 1);
+      button("삭제", () => {
+        team.members.splice(index, 1);
+        team.mainMemberIds = team.mainMemberIds.filter((id) => id !== member.id);
+        persistTeam(true);
+      });
+      return row;
+    }
+
+    function drawMembers() {
+      const providers = connectionProviders();
+      const panel = $("#chat-pets");
+      panel.replaceChildren(...team.members.map((member, index) => memberRow(member, index, providers)));
+      if (!team.members.length) panel.append(createElement("p", "member-empty", uiText("등록된 멤버가 없습니다.")));
+      renderRegistrationProviders();
+      renderMainAgentChoice();
+    }
+
+    function renderRegistrationProviders() {
+      const providers = connectionProviders();
+      const select = $("#register-provider");
+      if (select) {
+        const current = providers.find(provider => provider.id === select.value) || providers[0];
+        replaceOptions(select, providers.map(provider => new Option(provider.label, provider.id)), current?.id || "");
+        syncRegistrationAccounts();
+      }
+    }
+
+    function syncRegistrationAccounts() {
+      const provider = connectionProviders().find(item => item.id === $("#register-provider").value);
+      const account = $("#register-account");
+      const choices = provider ? accountsFor(provider) : [];
+      const current = choices.find(item => item.key === account.value) || choices[0];
+      replaceOptions(account, choices.map(item => new Option(item.label || item.key, item.key)), current?.key || "");
+      $("#add-team-member").disabled = !provider;
+    }
+
+    function addMember() {
+      const provider = connectionProviders().find(item => item.id === $("#register-provider").value);
+      if (!provider) return;
+      const profileKey = $("#register-account").value;
+      const connection = { providerId: provider.id, profileKey, name: provider.label };
+      const id = "member-" + globalThis.crypto.randomUUID();
+      team.members.push({ ...connection, id, enabled: true, mention: "", character: "", model: "default", effort: "default", fastMode: false });
+      persistTeam(true);
+      $("#chat-pets").lastElementChild?.querySelector('[name="name"]')?.focus();
     }
 
     function registerCliDiagnosticsControls() {
@@ -324,8 +418,10 @@
       loadChatModels,
       renderMainAgentChoice,
       renderChatDefaults,
-      syncProviderArtwork,
-      previewProviderArtwork,
+      selectMainMember,
+      selectMainMembers,
+      addMember,
+      syncRegistrationAccounts,
       renderArtworkPreview,
       registerCliDiagnosticsControls,
     };

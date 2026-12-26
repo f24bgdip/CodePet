@@ -6,6 +6,7 @@ registerDesktopRemoteScheme(protocol);
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const { prepareX11Relaunch } = require("./linux-window-backend");
 const { listPetAssets, migrateArtworkSettings } = require("./pet-assets");
 const nativePetUi = process.platform === "win32" && process.argv.includes("--native-pet-ui");
@@ -57,6 +58,7 @@ const { API_PRESETS, checkProvider, deleteApiModelKey, listLocalModels, readApiM
 const { localCharacter } = require("./chat-artwork");
 const { embeddingSettings } = require("./chat/chat-memory-embeddings");
 const { createChatFeature } = require("./chat/chat-ipc");
+const { PROVIDER_DEFS } = require("./providers/provider-capabilities");
 const { createLiveFeature } = require("./live/live-feature");
 const { AppUpdateChecker, prefetchPortableUpdate } = require("./app-updates");
 const { AppUpdateInstaller } = require("./app-update-installer");
@@ -376,7 +378,13 @@ const chatFeature = createChatFeature({
     return { status, currentVersion, latestVersion, supported: updater.supported };
   },
   getDefaultIdentities: () => readSettings().chatAgentDefaults,
-  getMainAgent: () => readSettings().chatMainAgent || "",
+  getDefaultAccountParticipants: () => readSettings().chatDefaultAccountParticipants || [],
+  getTeamDefaults: () => readSettings().chatTeamDefaults,
+  getMainAgent: () => readSettings().chatMainAgents?.[0] || readSettings().chatMainAgent || "",
+  getMainAgents: () => {
+    const settings = readSettings();
+    return Array.isArray(settings.chatMainAgents) ? settings.chatMainAgents : settings.chatMainAgent ? [settings.chatMainAgent] : [];
+  },
   getLocalModels: () => readSettings().localModels || [],
   getApiModelKey: (key, baseUrl) => readApiModelKey(key, undefined, baseUrl),
   getModelDefaults: () => readSettings().chatModelDefaults,
@@ -808,6 +816,44 @@ function normalizeAutoDelegate(value) {
   };
 }
 
+function legacyChatTeamDefaults(settings, providers) {
+  if (settings.chatTeamDefaults && typeof settings.chatTeamDefaults === "object" && !Array.isArray(settings.chatTeamDefaults)) {
+    const mainMemberIds = Array.isArray(settings.chatTeamDefaults.mainMemberIds)
+      ? [...new Set(settings.chatTeamDefaults.mainMemberIds.filter((id) => typeof id === "string" && id))]
+      : settings.chatTeamDefaults.mainMemberId ? [settings.chatTeamDefaults.mainMemberId] : [];
+    return { ...settings.chatTeamDefaults, mainMemberIds, mainMemberId: mainMemberIds[0] || "" };
+  }
+  const members = [];
+  const identities = settings.chatAgentDefaults || {};
+  const models = settings.chatModelDefaults || {};
+  for (const provider of providers || []) {
+    if (!provider.available) continue;
+    const defaults = identities[provider.id] || {};
+    const model = models[provider.id] || {};
+    members.push({
+      id: `member-${provider.id}`, providerId: provider.id, profileKey: "",
+      name: defaults.name || provider.name, mention: defaults.mention || "", character: defaults.character || "",
+      model: model.model || "default", effort: model.effort || "default", fastMode: model.fastMode === true,
+      enabled: true,
+    });
+  }
+  for (const account of settings.chatDefaultAccountParticipants || []) {
+    if (!account || typeof account.providerId !== "string" || typeof account.profileKey !== "string" || !account.profileKey) continue;
+    const hash = crypto.createHash("sha256").update(`${account.providerId}:${account.profileKey}`).digest("hex").slice(0, 16);
+    members.push({
+      id: `member-${account.providerId}-${hash}`, providerId: account.providerId, profileKey: account.profileKey,
+      name: account.name || "", mention: account.mention || "", character: account.character || "",
+      model: account.model || "default", effort: account.effort || "default", fastMode: account.fastMode === true,
+      enabled: account.enabled !== false,
+    });
+  }
+  const configuredMainIds = Array.isArray(settings.chatMainAgents)
+    ? settings.chatMainAgents
+    : settings.chatMainAgent ? [settings.chatMainAgent] : [];
+  const mainMemberIds = configuredMainIds.map((id) => `member-${id}`).filter((id) => members.some((member) => member.id === id));
+  return { members, mainMemberIds, mainMemberId: mainMemberIds[0] || "" };
+}
+
 async function getSettingsData({ forceUsage = false } = {}) {
   const settings = readSettings();
   const pets = listAvailablePets();
@@ -828,13 +874,17 @@ async function getSettingsData({ forceUsage = false } = {}) {
     petKey: resolveSelectedPet()?.key || "",
     chatPetKeys: settings.chatPetKeys || {},
     chatAgentDefaults: settings.chatAgentDefaults || {},
-    chatMainAgent: settings.chatMainAgent || "",
+    chatDefaultAccountParticipants: settings.chatDefaultAccountParticipants || [],
+    chatTeamDefaults: legacyChatTeamDefaults(settings, chatPetProviders),
+    chatMainAgents: Array.isArray(settings.chatMainAgents) ? settings.chatMainAgents : settings.chatMainAgent ? [settings.chatMainAgent] : [],
+    chatMainAgent: settings.chatMainAgents?.[0] || settings.chatMainAgent || "",
     chatModelDefaults: settings.chatModelDefaults || {},
     memoryEmbeddings: embeddingSettings(settings.memoryEmbeddings),
     chatAutoDelegate: normalizeAutoDelegate(settings.chatAutoDelegate),
     localModels: settings.localModels || [],
     apiPresets: API_PRESETS,
     chatPetProviders,
+    chatProviderChoices: PROVIDER_DEFS.map(({ id, name }) => ({ id, name })),
     activityBubbleMode: settings.activityBubbleMode || "full",
     autoStart: autoLaunch.enabled,
     autoStartBlocked: Boolean(autoLaunch.blocked),

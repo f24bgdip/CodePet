@@ -15,6 +15,7 @@ test("chat IPC persists traces before the next participant, preserves CLI permis
     modelOptions: [{ id: "fixture", isDefault: true }], efforts: ["medium"],
     permissions: { chat: { supported: true, enforcement: "tool-policy" } },
   }));
+  records[1].authStatus = "unauthenticated";
   t.mock.method(capabilities, "createCapabilityService", () => ({
     defs: records, getRecord: (id) => records.find((record) => record.id === id), discover: async () => records,
   }));
@@ -44,6 +45,7 @@ test("chat IPC persists traces before the next participant, preserves CLI permis
   const initial = await invoke("chat:state");
   assert.equal(initial.ok, true);
   const sessionId = initial.activeSessionId;
+  records[1].authStatus = "authenticated";
   assert.equal((await invoke("chat:agent:add", { sessionId, providerId: "claude", profileKey: "" })).ok, true);
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex", patch: { model: "not-in-catalog" } })).ok, false);
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex", patch: { model: "fixture", effort: "high" } })).ok, false);

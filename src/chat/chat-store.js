@@ -588,7 +588,10 @@ class ChatStore {
       permissionMode: input.permissionMode || "chat",
       agents: input.agents || {},
       ...(input.pendingToolAutoApprove === true ? { pendingToolAutoApprove: true } : {}),
-      ...(Object.hasOwn(input, "mainAgentId") ? { mainAgentId: input.mainAgentId } : {}),
+      ...(Array.isArray(input.mainAgentIds) || Object.hasOwn(input, "mainAgentId") ? {
+        mainAgentIds: [...new Set(Array.isArray(input.mainAgentIds) ? input.mainAgentIds.filter((id) => typeof id === "string" && id) : input.mainAgentId ? [input.mainAgentId] : [])],
+        mainAgentId: (Array.isArray(input.mainAgentIds) ? input.mainAgentIds.find((id) => typeof id === "string" && id) : input.mainAgentId) || "",
+      } : {}),
       discussion: { ...(input.discussion || {}) },
       status: "idle",
     };
@@ -640,7 +643,10 @@ class ChatStore {
       projectId: project?.id ?? null,
       permissionMode: sourceMeta.permissionMode || "chat",
       agents: structuredClone(sourceMeta.agents || {}),
-      ...(Object.hasOwn(sourceMeta, "mainAgentId") ? { mainAgentId: sourceMeta.mainAgentId } : {}),
+      ...(Array.isArray(sourceMeta.mainAgentIds) || Object.hasOwn(sourceMeta, "mainAgentId") ? {
+        mainAgentIds: [...new Set(Array.isArray(sourceMeta.mainAgentIds) ? sourceMeta.mainAgentIds.filter((agentId) => typeof agentId === "string" && agentId) : sourceMeta.mainAgentId ? [sourceMeta.mainAgentId] : [])],
+        mainAgentId: sourceMeta.mainAgentIds?.[0] || sourceMeta.mainAgentId || "",
+      } : {}),
       ...(sourceMeta.nextAccountAgentIndex ? { nextAccountAgentIndex: { ...sourceMeta.nextAccountAgentIndex } } : {}),
       ...(sourceMeta.nextCodexAgentIndex ? { nextCodexAgentIndex: sourceMeta.nextCodexAgentIndex } : {}),
       ...(typeof sourceMeta.fastMode === "boolean" ? { fastMode: sourceMeta.fastMode } : {}),
@@ -694,8 +700,9 @@ class ChatStore {
   }
 
   // Initial discovery and legacy migration do not change the thread's sort order.
-  initializeParticipants(meta, agents, mainAgentId) {
-    const next = { ...meta, agents, mainAgentId };
+  initializeParticipants(meta, agents, mainAgentIds) {
+    const ids = Array.isArray(mainAgentIds) ? [...new Set(mainAgentIds.filter((id) => typeof id === "string" && id))] : mainAgentIds ? [mainAgentIds] : [];
+    const next = { ...meta, agents, mainAgentIds: ids, mainAgentId: ids[0] || "" };
     if (!this.readOnly && !meta.readOnly) writeJsonAtomic(this.metaPath(meta.id), next);
     return next;
   }

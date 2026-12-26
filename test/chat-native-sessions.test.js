@@ -133,7 +133,7 @@ async function setup(t, providerId, behavior, { modelDefaults, modelOptions, get
     catalogStatus: "ready", modelOptions: modelOptions || [{ id: "fixture" }], permissions: { chat: { supported: true } } };
   const defs = [record];
   if (withPeer) defs.push({ ...record, id: "claude", name: "Claude", aliases: ["claude"],
-    authStatus: "authenticated", commandPath: "fixture-peer" });
+    authStatus: "unauthenticated", commandPath: "fixture-peer" });
   t.mock.method(capabilities, "createCapabilityService", () => ({ defs,
     getRecord: id => withPeer ? defs.find(r => r.id === id) : record, discover: async () => defs }));
   t.mock.method(runner, "runAgentProcess", input => {
@@ -174,14 +174,16 @@ async function setup(t, providerId, behavior, { modelDefaults, modelOptions, get
     }
     assert.fail("Response did not finish");
   };
-  return { store, calls, invoke, send, restart, sessionId, record, refreshCatalog: () => feature.loadModelCatalog(true) };
+  return { store, calls, invoke, send, restart, sessionId, record,
+    activatePeer: () => { if (withPeer) defs.find(({ id }) => id === "claude").authStatus = "authenticated"; },
+    refreshCatalog: () => feature.loadModelCatalog(true) };
 }
 
 test("a peer mention joins the existing CLI turn and is not replayed on resume", { timeout: 10000 }, async t => {
   let start, finish, delivered;
   const started = new Promise(resolve => { start = resolve; });
   const receipt = new Promise(resolve => { delivered = resolve; });
-  const { calls, invoke, sessionId, send, restart } = await setup(t, "codex", ({ input, calls }) => {
+  const { calls, invoke, sessionId, send, restart, activatePeer } = await setup(t, "codex", ({ input, calls }) => {
     if (!input.liveCodex) return { ok: true, text: "@codex peer-review-once" };
     if (calls.length === 1) {
       start();
@@ -189,6 +191,7 @@ test("a peer mention joins the existing CLI turn and is not replayed on resume",
         steer(text) { delivered(text); return true; } };
     }
   }, { withPeer: true, getGeneralSettings: () => ({ busyMessageMode: { codex: "steer" } }) });
+  activatePeer();
   const added = await invoke("chat:agent:add", { sessionId, providerId: "claude", profileKey: "" });
   assert.equal(added.ok, true, added.error);
   assert.ok((await invoke("chat:send", { sessionId, text: "@codex start" })).ok);

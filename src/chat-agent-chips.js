@@ -11,13 +11,13 @@ agentMoreButton.setAttribute("aria-controls", "popover");
 agentMoreButton.setAttribute("aria-expanded", "false");
 agentMoreButton.addEventListener("click", () => openParticipantsPopover(agentMoreButton));
 
-function isDefaultCliAgent(agent) {
-  return Boolean(agent) && agent.providerId !== "local" && !sessionMeta?.agents?.[agent.id]?.profileKey;
+function isMainSelectableAgent(agent) {
+  return Boolean(agent) && agent.providerId !== "local";
 }
 
 function orderedAgents() {
-  const main = agents.find((agent) => agent.isMain);
-  return main ? [main, ...agents.filter((agent) => agent !== main)] : agents;
+  const mains = agents.filter((agent) => agent.isMain);
+  return mains.length ? [...mains, ...agents.filter((agent) => !agent.isMain)] : agents;
 }
 
 function syncAgentMoreTyping() {

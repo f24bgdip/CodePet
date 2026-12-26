@@ -33,15 +33,17 @@ const TURN_SETTLE_MS = 300;
       discovered, meta?.agents || {}, meta?.permissionMode || "chat", defaults,
       options.getModelDefaults?.() || {}, meta?.fastMode
     );
-    const main = meta?.competitionEntry?.agentId || meta?.mainAgentId;
+    const mainIds = meta?.competitionEntry?.agentId
+      ? [meta.competitionEntry.agentId]
+      : (Array.isArray(meta?.mainAgentIds) ? meta.mainAgentIds : meta?.mainAgentId ? [meta.mainAgentId] : []);
     const occupied = new Set([...participants, ...excludedClis(meta, defaults)].flatMap(agent => agent.aliases.map(aliasKey)));
     for (const agent of participants) {
       if (agent.providerId !== "local" || meta?.agents?.[agent.id]?.mention) continue;
       agent.mention = modelMention(agent.name, occupied);
       agent.aliases.push(agent.mention);
     }
-    for (const agent of participants) agent.isMain = agent.id === main;
-    return meta?.competitionEntry ? participants.filter(agent => agent.id === main) : participants;
+    for (const agent of participants) agent.isMain = mainIds.includes(agent.id);
+    return meta?.competitionEntry ? participants.filter(agent => mainIds.includes(agent.id)) : participants;
   }
 
   function getRoom(sessionId) {
@@ -120,7 +122,7 @@ const TURN_SETTLE_MS = 300;
         if (typeof options.prepareAgent === "function") await options.prepareAgent(payload);
       },
       meta: { permissionMode: meta.permissionMode || "chat", workMode: Boolean(options.getAppearance?.().workMode),
-        mainAgentId: meta.mainAgentId, excludedClis: excludedClis(meta),
+        mainAgentId: meta.mainAgentId, mainAgentIds: meta.mainAgentIds, excludedClis: excludedClis(meta),
         competitionEntry: Boolean(meta.competitionEntry) },
     });
 
@@ -211,7 +213,7 @@ const TURN_SETTLE_MS = 300;
     const meta = roomMeta(sessionId);
     room.setAgents(buildRoomAgents(meta));
     if (meta) room.setMeta({ permissionMode: meta.permissionMode || "chat",
-      mainAgentId: meta.mainAgentId, excludedClis: excludedClis(meta) });
+      mainAgentId: meta.mainAgentId, mainAgentIds: meta.mainAgentIds, excludedClis: excludedClis(meta) });
   }
 
   function refreshAgents() {

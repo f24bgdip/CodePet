@@ -225,10 +225,10 @@ class ChatRoom extends EventEmitter {
     // A competition sends the literal same task to each isolated candidate.
     const mentionedIds = this.meta.competitionEntry ? []
       : parseMentions(trimmed, [...this.agents, ...(this.meta.excludedClis || [])], GROUP_ALIASES);
-    const main = this.agents.find(agent => agent.isMain);
+    const mains = this.agents.filter(agent => agent.isMain);
     const targets = mentionedIds.length > 0
       ? mentionedIds.map((agentId) => this.findAgent(agentId)).filter(Boolean)
-      : main ? [main] : this.meta.mainAgentId ? [] : this.enabledAgents().slice(0, 1);
+      : mains.length ? mains : this.meta.mainAgentId ? [] : this.enabledAgents().slice(0, 1);
     if (!targets.length && (mentionedIds.length || this.meta.mainAgentId)) {
       this.appendSystem(uiText("참여할 에이전트를 추가하거나 켜 주세요."));
     }

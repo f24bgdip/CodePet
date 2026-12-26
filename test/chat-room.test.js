@@ -194,6 +194,17 @@ test("멘션이 없는 메시지와 첨부는 메인만 받고 직접 호출은 
   assert.equal(room.publicAgents().find(agent => agent.isMain).id, "codex");
 });
 
+test("메ンションのない発言は複数メイン全員へ同時に届く", async () => {
+  const calls = [];
+  const agents = makeAgents();
+  agents[0].isMain = true;
+  agents[1].isMain = true;
+  const room = new ChatRoom({ agents, runAgent: fakeRunner({}, calls) });
+  room.sendUserMessage("それぞれの視点を聞かせて");
+  await settle(room);
+  assert.deepEqual(calls.map((call) => call.agentId), ["claude", "codex"]);
+});
+
 test("여러 수신자는 같은 메시지를 동시에 받고 서로의 미완료 답변을 문맥에 넣지 않는다", async () => {
   const calls = [];
   const room = new ChatRoom({

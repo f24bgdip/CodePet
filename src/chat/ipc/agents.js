@@ -73,8 +73,10 @@ function registerAgentsIpc({
       if (!canSelectMainAgent(providerId)) throw new Error(uiText("로그인이 필요합니다."));
       if (Object.hasOwn(meta.agents, providerId)) throw new Error(uiText("이 계정은 이미 참여 중입니다."));
       const config = { enabled: true, ...initialCliSettings(meta, context), ...(label ? { name: label } : {}), ...(character ? { character } : {}) };
+      const mainAgentIds = Array.isArray(meta.mainAgentIds) ? [...meta.mainAgentIds] : meta.mainAgentId ? [meta.mainAgentId] : [];
+      const nextMainAgentIds = mainAgentIds.length ? mainAgentIds : [providerId];
       services.store.updateMeta(sessionId, { agents: { ...meta.agents, [providerId]: config },
-        mainAgentId: meta.mainAgentId || providerId });
+        mainAgentIds: nextMainAgentIds, mainAgentId: nextMainAgentIds[0] || "" });
       refreshRoomAgents(sessionId);
       return { session: sessionState(sessionId, context) };
     }
@@ -110,7 +112,8 @@ function registerAgentsIpc({
     requireSession(sessionId);
     if (services.store.readOnly || services.store.readMeta(sessionId)?.readOnly) throw new Error(uiText("읽기 전용 저장소입니다."));
     const meta = roomMeta(sessionId);
-    if (!Object.hasOwn(meta.agents, agentId) || meta.competitionEntry || agentId === meta.mainAgentId) {
+    if (!Object.hasOwn(meta.agents, agentId) || meta.competitionEntry ||
+        (Array.isArray(meta.mainAgentIds) ? meta.mainAgentIds.includes(agentId) : agentId === meta.mainAgentId)) {
       throw new Error(uiText("현재 스레드를 변경할 수 없습니다."));
     }
     const room = getRoom(sessionId);
