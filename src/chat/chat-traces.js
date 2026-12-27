@@ -14,9 +14,11 @@ const RECORD_BYTES = 4 * 1024;
 const RECORDS_PER_CHUNK = 128;
 const RECENT_BYTES = 8 * 1024;
 const UUID = /^[0-9a-f-]{36}$/;
-const AGENTS = new Set(["codex", "claude", "agy", "grok"]);
+// Matches src/main/preferences-ipc.js team member ID schema with bounded length,
+// while rejecting prototype keys.
+const VALID_TRACE_AGENT = /^(?!constructor$|prototype$|__proto__$)[A-Za-z0-9][A-Za-z0-9_-]{0,71}$/;
 function validTraceAgent(id) {
-  return typeof id === "string" && (AGENTS.has(id) || /^(?:codex|claude|agy|local|grok)-[1-9]\d{0,8}$/.test(id));
+  return typeof id === "string" && VALID_TRACE_AGENT.test(id);
 }
 
 function redactNamedValues(text) {

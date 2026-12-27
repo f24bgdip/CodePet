@@ -249,7 +249,7 @@ function createChatRunService({
               attachmentsDir,
               sessionBytes: services.store.sessionAttachmentsSize(sessionId),
             });
-            const imageOnlySuccess = images.length > 0 && result.exitCode === 0 && !result.text && !result.approvalRequired;
+            const imageOnlySuccess = images.length > 0 && result.exitCode === 0 && !result.text && !result.approvalRequired && !result.controlError;
             result = {
               ...result, text,
               ...(images.length ? { attachments: images } : {}),

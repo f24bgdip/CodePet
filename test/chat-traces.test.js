@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { gunzipSync } = require("node:zlib");
-const { ChatTraceStore, safeText, PAGE_BYTES, RECORDS_PER_CHUNK, RECENT_BYTES } = require("../src/chat/chat-traces");
+const { ChatTraceStore, validTraceAgent, safeText, PAGE_BYTES, RECORDS_PER_CHUNK, RECENT_BYTES } = require("../src/chat/chat-traces");
 const { createLineParser } = require("../src/chat/chat-events");
 
 async function fixture(t, options = {}) {
@@ -385,5 +385,57 @@ test('quote-aware cookie array scanner handles large and repeated incomplete arr
     const started = performance.now();
     assert.doesNotMatch(safeText(input), /synthetic-value|still-secret/);
     assert.ok(performance.now() - started < 4000, `${performance.now() - started}ms`);
+  }
+});
+
+test("validTraceAgent accepts all legitimate provider, numbered, and member IDs while rejecting unsafe IDs", async t => {
+  const validIds = [
+    "codex", "claude", "agy", "grok", "copilot", "local",
+    "codex-2", "claude-1", "agy-1", "grok-3", "copilot-1", "local-1",
+    "member-codex", "member-copilot", "member-local",
+    "member-codex-0123456789abcdef",
+    "member-8ad90cfa-cc69-478e-b383-4ba417ffb927",
+    "writer", "reviewer", "Reviewer_1",
+  ];
+  for (const id of validIds) {
+    assert.equal(validTraceAgent(id), true, `expected valid: ${id}`);
+  }
+  const invalidIds = [
+    "", null, undefined, 42,
+    "__proto__", "constructor", "prototype",
+    "../codex", "../../secret", "member-../secret",
+    "member-foo/bar", "member-foo bar",
+    "-bad", "_bad",
+    "a".repeat(73), `member-${"a".repeat(66)}`,
+  ];
+  for (const id of invalidIds) {
+    assert.equal(validTraceAgent(id), false, `expected invalid: ${String(id)}`);
+  }
+
+  const { root, store } = await fixture(t);
+  const memberIds = [
+    "copilot",
+    "member-codex",
+    "member-codex-0123456789abcdef",
+    "member-8ad90cfa-cc69-478e-b383-4ba417ffb927",
+  ];
+  for (const agentId of memberIds) {
+    const id = await save(store, "s1", agentId, [{ kind: "tool-result", output: `ok:${agentId}` }]);
+    assert.ok(id);
+    const listed = await store.list("s1");
+    assert.ok(listed.some((entry) => entry.id === id && entry.agentId === agentId));
+    const page = await store.read("s1", { agent: agentId, tail: true });
+    assert.equal(page.id, id);
+    assert.equal(page.agent, agentId);
+    assert.equal(page.events[0].output, `ok:${agentId}`);
+  }
+
+  const reopened = new ChatTraceStore({ root });
+  const reloaded = await reopened.list("s1");
+  assert.equal(reloaded.length, memberIds.length);
+  for (const agentId of memberIds) {
+    const page = await reopened.read("s1", { agent: agentId });
+    assert.equal(page.agent, agentId);
+    assert.equal(page.events[0].output, `ok:${agentId}`);
   }
 });
