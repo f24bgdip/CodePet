@@ -162,6 +162,8 @@ test("검색 UI는 preload, 디바운스, 안전한 강조 렌더링과 연결�
   const preload = fs.readFileSync(path.join(root, "src", "chat-preload.js"), "utf8");
   const renderer = readChatRenderer();
 
+  assert.doesNotThrow(() => new Function(renderer), "combined chat renderer scripts must parse without syntax or redeclaration errors");
+
   assert.match(html, /id="session-search-input"[^>]*type="search"/s);
   assert.match(preload, /sessionsSearch: \(query\) => ipcRenderer\.invoke\(INVOKE\.SESSIONS_SEARCH, \{ query \}\)/);
   assert.match(renderer, /const SESSION_SEARCH_DEBOUNCE_MS = 250/);
