@@ -26,6 +26,7 @@
     const doc = ctx.document || globalThis.document;
     const EventCtor = ctx.CustomEvent || globalThis.CustomEvent;
     const chatModelCatalog = new Map();
+    const openMemberIds = new Set();
     let team = { members: [], mainMemberIds: [], mainMemberId: "" };
 
     function catalogKey(providerId, profileKey = "") {
@@ -86,6 +87,7 @@
         for (const group of root.querySelectorAll("[data-chat-provider]")) {
           fillChatModelChoices(group, group.querySelector('[name="model"]').value, group.querySelector('[name="effort"]').value);
         }
+        if (ctx.getState() && team.members.length) drawMembers();
         status.hidden = [...chatModelCatalog.values()].some((provider) => provider.available);
         if (!status.hidden) status.textContent = uiText("사용 가능한 모델 목록이 없습니다. CLI 설치와 로그인을 확인해 주세요.");
       } catch {
@@ -181,14 +183,71 @@
       drawMembers();
     }
 
+    function memberAvatarCharacter(member, state, art) {
+      if (art?.isCharacter?.(member.character)) return member.character;
+      const localChar = $("#local-character")?.value || state?.localCharacter || "codex";
+      return art?.characterFor ? art.characterFor(member.providerId, localChar, member.character) : member.providerId;
+    }
+
     function memberRow(member, index, providers) {
-      const row = createElement("div", "registered-member");
+      const row = createElement("details", "registered-member");
       row.dataset.chatProvider = member.providerId;
       row.dataset.profileKey = member.profileKey || "";
       row.dataset.memberId = member.id;
+      row.open = openMemberIds.has(member.id);
+
+      const summary = createElement("summary", "member-summary");
+      const summaryIdentity = createElement("div", "member-summary-identity");
+      const summaryControls = createElement("div", "member-summary-controls");
+      summary.append(summaryIdentity, summaryControls);
+
+      const body = createElement("div", "member-details-body");
       const fields = createElement("div", "member-fields");
       const actions = createElement("div", "member-actions");
-      row.append(fields, actions);
+      body.append(fields, actions);
+      row.append(summary, body);
+
+      const editCue = createElement("span", "member-edit-cue", uiText(row.open ? "접기" : "편집"));
+      row.addEventListener("toggle", () => {
+        if (row.open) openMemberIds.add(member.id);
+        else openMemberIds.delete(member.id);
+        editCue.textContent = uiText(row.open ? "접기" : "편집");
+      });
+
+      const art = globalThis.codepetChatArtwork;
+      const state = ctx.getState();
+      const selected = providers.find(item => item.id === member.providerId);
+      const providerLabel = selected?.label || member.providerId;
+
+      const avatarBox = createElement("span", "member-avatar");
+      const syncAvatar = () => {
+        const avatarArt = art?.avatarArtwork?.(memberAvatarCharacter(member, state, art));
+        if (avatarArt?.src) {
+          const img = createElement("img");
+          img.src = avatarArt.src;
+          img.alt = "";
+          avatarBox.textContent = "";
+          avatarBox.replaceChildren ? avatarBox.replaceChildren(img) : (avatarBox.children = [img]);
+        } else {
+          const initial = (member.name || member.mention || providerLabel || "?").trim().slice(0, 1).toUpperCase();
+          if (avatarBox.replaceChildren) avatarBox.replaceChildren();
+          avatarBox.textContent = initial;
+        }
+      };
+
+      const nameSummary = createElement("span", "member-summary-name");
+      const mentionSummary = createElement("span", "member-summary-mention");
+      const metaSummary = createElement("span", "member-summary-meta");
+      const isMain = team.mainMemberIds.includes(member.id);
+      const isJoin = member.enabled !== false;
+
+      summaryIdentity.append(createElement("span", "member-chevron"), avatarBox, nameSummary, mentionSummary, metaSummary);
+      if (isMain) summaryIdentity.append(createElement("span", "member-badge member-badge-main", uiText("메인")));
+      summaryIdentity.append(createElement(
+        "span",
+        isJoin ? "member-badge member-badge-join" : "member-badge member-badge-manual",
+        uiText(isJoin ? "새 스레드 참여" : "수동 호출")
+      ));
 
       function field(label, input) {
         const wrapper = createElement("label", "member-field");
@@ -201,7 +260,7 @@
         select.name = key;
         return field(label, select);
       }
-      function textField(key, label) {
+      function textField(key, label, onAfterChange) {
         const input = createElement("input");
         input.name = key;
         input.type = "text";
@@ -210,9 +269,11 @@
         input.addEventListener("change", () => {
           member[key] = key === "mention" ? input.value.trim().replace(/^@/, "") : input.value.trim();
           input.value = member[key];
+          onAfterChange?.();
           persistTeam();
         });
         field(label, input);
+        return input;
       }
       function toggle(key, label, checked, change) {
         const wrapper = createElement("label", "member-toggle");
@@ -225,19 +286,58 @@
         actions.append(wrapper);
         return input;
       }
-      function button(label, action, disabled = false) {
-        const control = createElement("button", "text-button", uiText(label));
+      function button(targetContainer, label, action, disabled = false, extraClass = "", stopSummary = false) {
+        const control = createElement("button", extraClass ? `text-button ${extraClass}` : "text-button", uiText(label));
         control.type = "button";
         control.disabled = disabled;
-        control.addEventListener("click", action);
-        actions.append(control);
+        control.addEventListener("click", (event) => {
+          if (stopSummary) {
+            event?.preventDefault?.();
+            event?.stopPropagation?.();
+          }
+          action();
+        });
+        targetContainer.append(control);
       }
 
-      textField("name", "표시 이름");
-      textField("mention", "멘션");
-      const art = globalThis.codepetChatArtwork;
+      function moveIconButton(targetContainer, directionLabel, arrowText, action, disabled = false) {
+        const translated = uiText(directionLabel);
+        const control = createElement("button", "text-button member-move-button", arrowText);
+        control.type = "button";
+        control.disabled = disabled;
+        control.title = translated;
+        control.setAttribute?.("aria-label", translated);
+        control.addEventListener("click", (event) => {
+          event?.preventDefault?.();
+          event?.stopPropagation?.();
+          action();
+        });
+        targetContainer.append(control);
+      }
+
+      const syncSummaryLabels = (modelSelect) => {
+        const displayName = member.name || providerLabel;
+        nameSummary.textContent = displayName;
+        const mentionText = member.mention ? `@${member.mention}` : "";
+        mentionSummary.textContent = mentionText;
+        mentionSummary.hidden = !mentionText;
+        const selectedOption = modelSelect?.options?.find
+          ? modelSelect.options.find((opt) => opt.value === (member.model || "default"))
+          : Array.from(modelSelect?.options || []).find((opt) => opt.value === (member.model || "default"));
+        const rawModelText = (!member.model || member.model === "default")
+          ? ""
+          : (selectedOption?.label || selectedOption?.textContent || member.model);
+        const shortModelText = rawModelText.includes(" · ") ? rawModelText.split(" · ").at(-1) : rawModelText;
+        const fullMetaText = rawModelText ? `${providerLabel} · ${rawModelText}` : providerLabel;
+        metaSummary.textContent = shortModelText ? `${providerLabel} · ${shortModelText}` : providerLabel;
+        metaSummary.title = fullMetaText;
+        syncAvatar();
+      };
+
+      let model;
+      textField("name", "표시 이름", () => syncSummaryLabels(model));
+      textField("mention", "멘션", () => syncSummaryLabels(model));
       const character = art.characterSelect(member.character || "", uiText("기본 프로필"), uiText);
-      const state = ctx.getState();
       const hasProviderPet = !member.profileKey && (state.pets || []).length > 0;
       if (hasProviderPet) {
         const pets = createElement("optgroup");
@@ -253,11 +353,11 @@
         const value = character.value;
         member.character = value.startsWith("pet:") ? "" : value;
         const patch = hasProviderPet ? { chatPetKeys: { [member.providerId]: value.startsWith("pet:") ? value.slice(4) : "" } } : {};
+        syncAvatar();
         persistTeam(false, patch);
       });
 
       const provider = selectField("providerId", "제공자");
-      const selected = providers.find(item => item.id === member.providerId);
       const choices = providers.map(item => new Option(item.label, item.id));
       if (!selected) choices.push(new Option(member.providerId, member.providerId));
       replaceOptions(provider, choices, member.providerId);
@@ -273,26 +373,27 @@
       };
       provider.addEventListener("change", () => resetConnection(provider.value, ""));
       account.addEventListener("change", () => resetConnection(member.providerId, account.value));
-      const model = selectField("model", "모델");
+      model = selectField("model", "모델");
       const effort = selectField("effort", "추론");
       const fast = toggle("fastMode", "고속", member.fastMode === true, value => {
         member.fastMode = value; persistTeam();
       });
       fillChatModelChoices(row, member.model || "default", member.effort || "default");
+      syncSummaryLabels(model);
       model.addEventListener("change", () => {
         member.model = model.value;
         member.effort = "default";
         fillChatModelChoices(row, member.model, member.effort);
         if (fast.disabled) member.fastMode = fast.checked = false;
+        syncSummaryLabels(model);
         persistTeam();
       });
       effort.addEventListener("change", () => { member.effort = effort.value; persistTeam(); });
-      toggle("enabled", "새 스레드 참여", member.enabled !== false, value => {
+      toggle("enabled", "새 스레드 참여", isJoin, value => {
         member.enabled = value;
         if (!value) team.mainMemberIds = team.mainMemberIds.filter((id) => id !== member.id);
         persistTeam(true);
       });
-      const isMain = team.mainMemberIds.includes(member.id);
       const mainChoice = (ctx.getState().chatPetProviders || []).find((choice) => choice.id === member.id) ||
         (ctx.getState().chatPetProviders || []).find((choice) => choice.id === member.providerId);
       const mainToggle = toggle("main", "메인 에이전트", isMain, value => {
@@ -308,19 +409,30 @@
         team.members.splice(index + delta, 0, member);
         persistTeam(true);
       };
-      button("위로 이동", () => move(-1), index === 0);
-      button("아래로 이동", () => move(1), index === team.members.length - 1);
-      button("삭제", () => {
+      moveIconButton(summaryControls, "위로 이동", "↑", () => move(-1), index === 0);
+      moveIconButton(summaryControls, "아래로 이동", "↓", () => move(1), index === team.members.length - 1);
+      summaryControls.append(editCue);
+      button(actions, "삭제", () => {
+        openMemberIds.delete(member.id);
         team.members.splice(index, 1);
         team.mainMemberIds = team.mainMemberIds.filter((id) => id !== member.id);
         persistTeam(true);
-      });
+      }, false, "member-delete-button");
       return row;
     }
 
     function drawMembers() {
       const providers = connectionProviders();
       const panel = $("#chat-pets");
+      const validIds = new Set(team.members.map((member) => member.id));
+      for (const id of [...openMemberIds]) {
+        if (!validIds.has(id)) openMemberIds.delete(id);
+      }
+      const countEl = $("#chat-pets-count");
+      if (countEl) {
+        countEl.textContent = uiText`${team.members.length}명`;
+        countEl.hidden = false;
+      }
       panel.replaceChildren(...team.members.map((member, index) => memberRow(member, index, providers)));
       if (!team.members.length) panel.append(createElement("p", "member-empty", uiText("등록된 멤버가 없습니다.")));
       renderRegistrationProviders();
@@ -352,9 +464,12 @@
       const profileKey = $("#register-account").value;
       const connection = { providerId: provider.id, profileKey, name: provider.label };
       const id = "member-" + globalThis.crypto.randomUUID();
+      openMemberIds.add(id);
       team.members.push({ ...connection, id, enabled: true, mention: "", character: "", model: "default", effort: "default", fastMode: false });
       persistTeam(true);
-      $("#chat-pets").lastElementChild?.querySelector('[name="name"]')?.focus();
+      const addedRow = $("#chat-pets").lastElementChild || $("#chat-pets").children?.at?.(-1);
+      if (addedRow) addedRow.open = true;
+      addedRow?.querySelector?.('[name="name"]')?.focus?.();
     }
 
     function registerCliDiagnosticsControls() {

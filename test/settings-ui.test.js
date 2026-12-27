@@ -592,7 +592,9 @@ test("registered members retain their identity and main selection through connec
   elements.set("#chat-pets", panel);
   const saved = [];
   const agents = createSettingsAgents({
-    uiText: value => value,
+    uiText: (source, ...values) => typeof source === "string"
+      ? source
+      : source.reduce((acc, part, idx) => acc + (idx ? values[idx - 1] : "") + part, ""),
     getState: () => ({
       chatPetProviders: [{ id: "agy", name: "Antigravity" }, { id: "codex", name: "Codex" }],
       chatProviderChoices: [
@@ -622,12 +624,23 @@ test("registered members retain their identity and main selection through connec
     assert.deepEqual(elements.get("#register-provider").options.map(option => option.label),
       ["Antigravity", "Codex", "GitHub Copilot", "Claude"]);
     assert.equal(panel.children.length, 1);
+    const countNode = makeNode("span");
+    elements.set("#chat-pets-count", countNode);
+    agents.renderChatDefaults();
+    assert.equal(countNode.textContent, "1명");
+    assert.equal(panel.children[0].tag, "details");
+    assert.equal(panel.children[0].open, false);
+
+    // 펼침 상태는 연결 변경(재렌더) 후에도 유지된다
+    panel.children[0].open = true;
+    panel.children[0].toggle?.();
     const change = (row, name, value) => {
       const input = row.querySelector(`[name="${name}"]`);
       input.value = value;
       input.change();
     };
     change(panel.children[0], "providerId", "codex");
+    assert.equal(panel.children[0].open, true);
     change(panel.children[0], "profileKey", "second");
     change(panel.children[0], "name", "Writer");
     change(panel.children[0], "mention", "@writer");
@@ -640,18 +653,25 @@ test("registered members retain their identity and main selection through connec
     agents.syncRegistrationAccounts();
     agents.addMember();
     assert.equal(panel.children.length, 2);
+    assert.equal(countNode.textContent, "2명");
+    assert.equal(panel.children[1].open, true);
     const addedId = panel.children[1].dataset.memberId;
     const addedMainToggle = panel.children[1].querySelector('[name="main"]');
     addedMainToggle.checked = true;
     addedMainToggle.change();
     assert.deepEqual(saved.at(-1).chatTeamDefaults.mainMemberIds, ["writer", addedId]);
     assert.deepEqual(saved.at(-1).chatMainAgents, ["agy"]);
-    const action = (row, text) => row.children[1].children.find(button => button.textContent === text).click();
+    const findButton = (node, text) =>
+      (node.tag === "button" && (node.textContent === text || node.title === text || node["aria-label"] === text))
+        ? node
+        : node.children.map(child => findButton(child, text)).find(Boolean);
+    const action = (row, text) => findButton(row, text).click({});
     action(panel.children[0], "아래로 이동");
     assert.equal(saved.at(-1).chatTeamDefaults.members[1].id, "writer");
     assert.equal(saved.at(-1).chatTeamDefaults.mainMemberId, "writer");
     action(panel.children[1], "삭제");
     assert.equal(saved.at(-1).chatTeamDefaults.members.length, 1);
+    assert.equal(countNode.textContent, "1명");
     assert.deepEqual(saved.at(-1).chatTeamDefaults.mainMemberIds, [addedId]);
   } finally {
     if (originalOption === undefined) delete global.Option; else global.Option = originalOption;
