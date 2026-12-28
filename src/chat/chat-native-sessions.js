@@ -13,7 +13,7 @@ function scopeKey(scope) {
 // A tiny cursor per participant, separate from renderer-visible metadata and
 // the append-only transcript. Native histories remain owned by each CLI.
 class NativeSessionLink {
-  constructor(store, sessionId, agentId, scope, { legacyScope, migrate, protectedScopes = [], memoryProjectId = null } = {}) {
+  constructor(store, sessionId, agentId, scope, { legacyScope, migrate, legacyScopes = [], protectedScopes = [], memoryProjectId = null } = {}) {
     this.store = store;
     this.sessionId = sessionId;
     this.agentId = agentId;
@@ -28,17 +28,23 @@ class NativeSessionLink {
     }
     // A temporary catalog fallback is not a user-requested scope change.
     const projectMatches = previous?.memoryProjectId === undefined || previous.memoryProjectId === memoryProjectId;
-    if (projectMatches && UUID.test(previous?.cliSessionId) && previous.scope !== this.scope &&
+    if (projectMatches && UUID.test(previous?.cliSessionId) &&
         protectedScopes.some((candidate) => previous.scope === scopeKey(candidate))) {
       throw new Error(uiText("지정한 모델 또는 추론 단계를 지금 사용할 수 없어 기존 CLI 대화 연결을 유지했습니다. 모델 목록을 새로고침하거나 이 채팅방의 모델·추론 설정을 직접 변경해 주세요."));
     }
-    const legacyHash = legacyScope && scopeKey(legacyScope);
-    const migrating = projectMatches && previous?.scope === legacyHash && UUID.test(previous?.cliSessionId) && typeof migrate === "function";
-    if (migrating) migrate(previous.cliSessionId); // Failure leaves the original cursor intact.
-    this.cliSessionId = projectMatches && (previous?.scope === this.scope || migrating) && UUID.test(previous.cliSessionId) ? previous.cliSessionId : null;
+    const candidates = legacyScope ? [...legacyScopes, { scope: legacyScope, migrate }] : legacyScopes;
+    const legacy = projectMatches && UUID.test(previous?.cliSessionId)
+      ? candidates.find(candidate => candidate?.scope && previous.scope === scopeKey(candidate.scope))
+      : null;
+    if (legacy && typeof legacy.migrate === "function") legacy.migrate(previous.cliSessionId); // Failure leaves the original cursor intact.
+    this.cliSessionId = projectMatches && (previous?.scope === this.scope || legacy) && UUID.test(previous.cliSessionId) ? previous.cliSessionId : null;
+    this.scopeReset = Boolean(previous?.cliSessionId && !this.cliSessionId);
     this.lastMessageId = this.cliSessionId ? previous.lastMessageId || null : null;
     this.deliveredAhead = new Set(this.cliSessionId && Array.isArray(previous.deliveredAhead)
       ? previous.deliveredAhead.filter(id => typeof id === "string") : []);
+    this.promptRulesHash = this.cliSessionId && /^[a-f0-9]{64}$/.test(previous?.promptRulesHash) ? previous.promptRulesHash : null;
+    this.promptTurnCount = this.cliSessionId && Number.isSafeInteger(previous?.promptTurnCount) && previous.promptTurnCount >= 0
+      ? previous.promptTurnCount : 0;
     this.write(true);
   }
 
@@ -61,6 +67,7 @@ class NativeSessionLink {
     if (!begin && links[this.agentId]?.token !== this.token) return false;
     links[this.agentId] = { scope: this.scope, token: this.token,
       cliSessionId: this.cliSessionId, lastMessageId: this.lastMessageId,
+      promptRulesHash: this.promptRulesHash, promptTurnCount: this.promptTurnCount,
       ...(this.memoryProjectId ? { memoryProjectId: this.memoryProjectId } : {}),
       ...(this.deliveredAhead.size ? { deliveredAhead: [...this.deliveredAhead] } : {}) };
     writeJsonAtomic(this.file, links);
@@ -76,10 +83,26 @@ class NativeSessionLink {
     this.write();
   }
 
-  delivered(messageId) {
-    if (!this.cliSessionId || !messageId || messageId === this.lastMessageId) return;
-    this.lastMessageId = messageId;
-    this.write();
+  planPromptRules(hash) {
+    const turn = this.promptTurnCount + 1;
+    return { hash, turn, full: !this.cliSessionId || this.scopeReset || hash !== this.promptRulesHash || turn % 20 === 0 };
+  }
+
+  applyPromptRules(promptRules) {
+    // Tool/delta/final events and trace lookups may all acknowledge the same turn.
+    // A prepared-but-never-delivered prompt must not advance persisted state.
+    if (!promptRules || promptRules.turn <= this.promptTurnCount) return false;
+    this.promptRulesHash = promptRules.hash;
+    this.promptTurnCount = promptRules.turn;
+    return true;
+  }
+
+  delivered(messageId, promptRules = null) {
+    if (!this.cliSessionId) return;
+    const cursorChanged = Boolean(messageId && messageId !== this.lastMessageId);
+    if (cursorChanged) this.lastMessageId = messageId;
+    const rulesChanged = this.applyPromptRules(promptRules);
+    if (cursorChanged || rulesChanged) this.write();
   }
 
   deliveredSeparately(id) {
@@ -90,7 +113,7 @@ class NativeSessionLink {
 
   // A steered message can leapfrog a queued one. Keep the cursor before the
   // first unread message and remember only the delivered IDs beyond that gap.
-  planDelivery(history, withheld) {
+  planDelivery(history, withheld, promptRules = null) {
     const messages = [];
     const add = [];
     const remove = [];
@@ -114,8 +137,11 @@ class NativeSessionLink {
       confirmed = true;
       for (const id of add) this.deliveredAhead.add(id);
       for (const id of remove) this.deliveredAhead.delete(id);
-      if (cursor && cursor !== this.lastMessageId) this.delivered(cursor);
-      else if (add.length || remove.length) this.write();
+      if (cursor && cursor !== this.lastMessageId) this.delivered(cursor, promptRules);
+      else {
+        const rulesChanged = this.applyPromptRules(promptRules);
+        if (add.length || remove.length || rulesChanged) this.write();
+      }
     } };
   }
 }

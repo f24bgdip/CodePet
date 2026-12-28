@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { buildAgentPrompt } = require("../src/chat/chat-prompt");
+const { buildAgentPrompt, promptRulesHash } = require("../src/chat/chat-prompt");
 
 const AGENTS = [
   { id: "claude", name: "Claude", aliases: ["claude"] },
@@ -208,4 +208,91 @@ test("인용 답장은 대상 발언과 발췌를 사용자 메시지 앞에 표
   });
 
   assert.match(prompt, /\[User\] \(인용: @codex "첫 줄 둘째 줄"\) 이 의견을 검토해줘/);
+});
+
+test("compact continuation preserves dynamic state, memory context and extraLines without repeating static rules", () => {
+  const memorySnapshot = {
+    projectId: "proj-1",
+    writable: true,
+    entries: [{
+      id: "mem-1",
+      key: "배포 규칙",
+      type: "procedure",
+      text: "Windows 스모크 테스트 실행",
+      scope: "project",
+      source: { sessionId: "s1", messageId: "m1", author: "user", ts: 1700000000000 },
+    }],
+  };
+  const context = {
+    agent: AGENTS[0],
+    agents: AGENTS,
+    messages: [message("user", "이어가자", "user")],
+    continued: true,
+    compactRules: true,
+    permissionMode: "workspace-write",
+    activeAgentIds: ["codex"],
+    broadcast: { parallel: true },
+    discussion: { turn: 7, proposal: true },
+    memorySnapshot,
+    extraLines: ["=== 첨부 파일: spec.md ===", "스펙 내용"],
+  };
+  const compact = buildAgentPrompt(context);
+  assert.match(compact, /세션 시작 때 받은 규칙을 그대로 따르세요/);
+  assert.match(compact, /현재 함께 작업 중인 참가자: @codex/);
+  assert.match(compact, /같은 사용자 메시지의 병렬 응답/);
+  assert.match(compact, /자율 토론 7턴/);
+  assert.match(compact, /결론 제안이 동의를 기다립니다/);
+  assert.match(compact, /\[User\] 이어가자/);
+  assert.match(compact, /=== 대화 끝 ===/);
+  assert.match(compact, /<codepet_project_memory>/);
+  assert.match(compact, /Windows 스모크 테스트 실행/);
+  assert.match(compact, /=== 첨부 파일: spec\.md ===/);
+  assert.doesNotMatch(compact, /이모티콘 의미 사전|친한 동료|규칙:|CODEPET_DISCUSSION:CONTINUE|CODEPET_MEMORY:/);
+  assert.match(buildAgentPrompt({ ...context, continued: false }), /이모티콘 의미 사전/);
+  assert.match(buildAgentPrompt({ ...context, continued: false }), /CODEPET_MEMORY:/);
+  const alone = buildAgentPrompt({ ...context, activeAgentIds: [], broadcast: null, discussion: null });
+  assert.match(alone, /참가자: 없음/);
+  assert.match(alone, /일반 응답/);
+});
+
+test("rule fingerprints ignore per-turn data but refresh for permissions, roster, models, memory writability, discussion and instruction edits", () => {
+  const context = {
+    agent: { ...AGENTS[0], model: "claude-sonnet-4-6" },
+    agents: [{ ...AGENTS[0], model: "claude-sonnet-4-6" }, { ...AGENTS[1], model: "gpt-6-luna" }],
+    messages: [],
+    permissionMode: "chat",
+    memorySnapshot: { projectId: "p1", writable: true, entries: [] },
+  };
+  const base = promptRulesHash(context, "trace-rules-v1");
+  assert.equal(base, promptRulesHash({
+    ...context,
+    messages: [message("user", "changed", "user")],
+    activeAgentIds: ["codex"],
+    broadcast: { parallel: true },
+    extraLines: ["attachment"],
+    continued: true,
+    memorySnapshot: {
+      projectId: "p1",
+      writable: true,
+      entries: [{ id: "m2", key: "k", type: "fact", text: "per-turn entry", scope: "project" }],
+    },
+  }, "trace-rules-v1"));
+  for (const patch of [
+    { permissionMode: "workspace-write" },
+    { workMode: true },
+    { competitionEntry: true },
+    { mentionsEnabled: false },
+    { agents: [context.agent] },
+    { agents: [context.agent, { ...AGENTS[1], model: "gpt-5.4" }] },
+    { agent: { ...context.agent, mention: "reviewer" } },
+    { memorySnapshot: { projectId: "p1", writable: false, entries: [] } },
+    { discussion: { turn: 1 } },
+  ]) {
+    assert.notEqual(base, promptRulesHash({ ...context, ...patch }, "trace-rules-v1"));
+  }
+  assert.equal(
+    promptRulesHash({ ...context, discussion: { turn: 1, proposal: false } }),
+    promptRulesHash({ ...context, discussion: { turn: 8, proposal: true } })
+  );
+  assert.notEqual(base, promptRulesHash(context, "trace-rules-v2"));
 });

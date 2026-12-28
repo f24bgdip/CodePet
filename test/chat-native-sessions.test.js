@@ -65,6 +65,21 @@ test("protection matches the original provider and full execution scope only", t
   }
 });
 
+test("model-independent native scopes migrate previous model/effort cursors and still protect unavailable selections", t => {
+  const store = temporaryStore(t), room = store.createSession({}).id;
+  const nativeId = randomUUID();
+  const base = { providerId: "codex", profileKey: "a", activeKey: "a", home: "home-a", cwd: "project-a",
+    permissionMode: "chat", autoApprove: false };
+  const oldScope = { ...base, model: "model-a", effort: "high" };
+  const old = new NativeSessionLink(store, room, "codex", oldScope);
+  old.observe(nativeId); old.delivered("last-message");
+
+  const current = new NativeSessionLink(store, room, "codex", base, { legacyScopes: [{ scope: oldScope }] });
+  assert.equal(current.cliSessionId, nativeId);
+  assert.equal(current.lastMessageId, "last-message");
+  assert.throws(() => new NativeSessionLink(store, room, "codex", base, { protectedScopes: [base] }), /대화 연결을 유지/);
+});
+
 test("native sessions containing project memory cannot resume after detaching the project", t => {
   const store = temporaryStore(t), room = store.createSession({}).id;
   const scope = { providerId: "codex", cwd: "same-folder" };
@@ -328,8 +343,8 @@ for (const [unavailable, reducedOptions] of [
   assert.doesNotMatch(calls[1].prompt, /begin with the supported app default/);
 });
 
-test("fresh rooms can fall back; explicit room changes can replace the native scope", async t => {
-  const { calls, send, invoke, sessionId, record, refreshCatalog } = await setup(t, "codex", null, defaultModelFixture);
+test("fresh rooms can fall back; model and effort changes continue the native session", async t => {
+  const { calls, send, invoke, store, sessionId, record, refreshCatalog } = await setup(t, "codex", null, defaultModelFixture);
   record.modelOptions = defaultModelOptions.slice(1);
   await refreshCatalog();
   assert.equal((await send("first turn with unavailable app default")).error, undefined);
@@ -339,13 +354,17 @@ test("fresh rooms can fall back; explicit room changes can replace the native sc
   await refreshCatalog();
   assert.equal((await send("establish native session on app default")).error, undefined);
   assert.ok(calls[1].argv.includes("model-a"));
+  const nativeId = JSON.parse(fs.readFileSync(path.join(store.sessionDir(sessionId), "native-sessions.json"), "utf8")).codex.cliSessionId;
 
   record.modelOptions = defaultModelOptions.slice(1);
   await refreshCatalog();
   assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: "codex", patch: { model: "model-b", effort: "low" } })).ok, true);
   assert.equal((await send("explicit room override")).error, undefined);
   assert.ok(calls[2].argv.includes("model-b"));
-  assert.ok(!calls[2].argv.includes("resume"));
+  assert.ok(calls[2].argv.includes("resume"));
+  assert.ok(calls[2].argv.includes(nativeId));
+  assert.match(calls[2].prompt, /explicit room override/);
+  assert.doesNotMatch(calls[2].prompt, /establish native session on app default/);
 });
 
 test("partial failure resumes without replaying the previously consumed user input", async t => {
@@ -405,4 +424,191 @@ test("a missing native session fails visibly without silently starting a replace
   assert.match(answer.text, /No conversation found/);
   assert.equal(calls.length, 2);
   assert.ok(calls[1].argv.includes("--resume"));
+});
+
+test("legacy rooms migrate old model/effort scope even when switching to a new model before the first migrated turn", async t => {
+  const { createHash } = require("node:crypto");
+  const modelOptions = [
+    { id: "model-old-retired", efforts: ["medium"] },
+    { id: "model-a", efforts: ["high"] },
+    { id: "model-b", efforts: ["low"] },
+  ];
+  const { store, calls, send, invoke, sessionId, record, refreshCatalog } = await setup(t, "claude", null, {
+    modelDefaults: { claude: { model: "model-a", effort: "high" } },
+    modelOptions,
+  });
+
+  // 1. Seed a turn so we know the exact runtime scope fields, then simulate a pre-migration legacy room
+  // whose native-sessions.json holds a hash with an older model/effort recorded in transcript agentMeta
+  // (or catalog), and the user switches to model-b BEFORE running the first migrated turn.
+  assert.equal((await send("seed-turn")).error, undefined);
+  const linkFile = path.join(store.sessionDir(sessionId), "native-sessions.json");
+  const saved = JSON.parse(fs.readFileSync(linkFile, "utf8")).claude;
+  const nativeId = saved.cliSessionId;
+
+  // Record a historical message with agentMeta from an even older retired model not even in current catalog
+  const historicalId = "m-historical-retired";
+  store.appendEvent(sessionId, {
+    kind: "message",
+    message: {
+      id: historicalId,
+      authorType: "agent",
+      author: "claude",
+      text: "historical reply on retired model",
+      agentMeta: { providerId: "claude", model: "claude-retired-legacy", effort: "xhigh" },
+    },
+  });
+  store.appendEvent(sessionId, {
+    kind: "message",
+    message: {
+      id: "m-user-before-migration",
+      authorType: "user",
+      author: "user",
+      text: "user message delivered under legacy scope",
+    },
+  });
+
+  // Remove retired model from catalog, keep model-a and model-b
+  record.modelOptions = modelOptions.slice(1);
+  await refreshCatalog();
+
+  // Overwrite native-sessions.json with a legacy scope hash containing { model: "claude-retired-legacy", effort: "xhigh" }
+  const legacyScopeObj = {
+    providerId: "claude",
+    profileKey: null,
+    activeKey: null,
+    home: path.join(os.homedir(), ".claude"),
+    cwd: calls[0].cwd,
+    permissionMode: "chat",
+    autoApprove: false,
+    model: "claude-retired-legacy",
+    effort: "xhigh",
+  };
+  const legacyHash = createHash("sha256").update(JSON.stringify(legacyScopeObj)).digest("hex");
+  fs.writeFileSync(linkFile, JSON.stringify({
+    claude: {
+      scope: legacyHash,
+      token: randomUUID(),
+      cliSessionId: nativeId,
+      lastMessageId: "m-user-before-migration",
+    },
+  }));
+
+  // User switches model to model-b / low BEFORE sending the first turn on the new code!
+  assert.equal((await invoke("chat:agent:configure", {
+    sessionId,
+    agentId: "claude",
+    patch: { model: "model-b", effort: "low" },
+  })).ok, true);
+
+  assert.equal((await send("first-turn-after-upgrade-with-new-model")).error, undefined);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[1].argv.includes("model-b"));
+  assert.ok(calls[1].argv.includes("--resume"));
+  assert.ok(calls[1].argv.includes(nativeId));
+  assert.match(calls[1].prompt, /first-turn-after-upgrade-with-new-model/);
+  assert.doesNotMatch(calls[1].prompt, /user message delivered under legacy scope/);
+});
+
+test("rule state persists only after delivery/confirm and cannot be overwritten by stale or cancelled cursors", t => {
+  const store = temporaryStore(t), room = store.createSession({}).id, id = randomUUID();
+  const hash = "a".repeat(64);
+  const link = new NativeSessionLink(store, room, "claude", { home: "fixture" });
+  const plan = link.planPromptRules(hash);
+  assert.equal(plan.full, true);
+  link.observe(id);
+  const beforeDelivery = JSON.parse(fs.readFileSync(link.file, "utf8")).claude;
+  assert.equal(beforeDelivery.promptRulesHash, null);
+  assert.equal(beforeDelivery.promptTurnCount, 0);
+
+  const delivery1 = link.planDelivery([{ id: "m1" }], new Set(), plan);
+  // Still not persisted before confirm()
+  assert.equal(JSON.parse(fs.readFileSync(link.file, "utf8")).claude.promptTurnCount, 0);
+  delivery1.confirm();
+  delivery1.confirm();
+
+  const reopened = new NativeSessionLink(store, room, "claude", { home: "fixture" });
+  assert.equal(reopened.promptRulesHash, hash);
+  assert.equal(reopened.promptTurnCount, 1);
+  assert.equal(reopened.planPromptRules(hash).full, false);
+  assert.equal(reopened.planPromptRules("b".repeat(64)).full, true);
+
+  // Even when a queued gap prevents lastMessageId from advancing, confirm() persists rule state
+  const next = reopened.planPromptRules(hash);
+  reopened.deliveredSeparately("steered");
+  const gapDelivery = reopened.planDelivery([{ id: "queued" }, { id: "steered" }, { id: "m2" }], new Set(["queued", "steered"]), next);
+  gapDelivery.confirm();
+  assert.equal(JSON.parse(fs.readFileSync(link.file, "utf8")).claude.lastMessageId, "m1");
+  assert.equal(JSON.parse(fs.readFileSync(link.file, "utf8")).claude.promptTurnCount, 2);
+
+  // Stale cursor cannot overwrite newer state
+  link.delivered("late", link.planPromptRules("b".repeat(64)));
+  assert.equal(JSON.parse(fs.readFileSync(link.file, "utf8")).claude.promptTurnCount, 2);
+  assert.equal(JSON.parse(fs.readFileSync(link.file, "utf8")).claude.promptRulesHash, hash);
+
+  const reset = new NativeSessionLink(store, room, "claude", { home: "another-account" });
+  assert.equal(reset.promptTurnCount, 0);
+  assert.equal(reset.planPromptRules(hash).full, true);
+});
+
+for (const providerId of ["claude", "codex"]) test(`${providerId}: repeat rules only initially, every twentieth turn, and after model/rule changes or scope reset while preserving dynamic context`, async t => {
+  const { store, calls, send, invoke, restart, sessionId } = await setup(t, providerId, null, {
+    modelOptions: [
+      { id: "gpt-6-luna", efforts: ["low", "high"] },
+      { id: "gpt-5.4", efforts: ["low", "high"] },
+    ],
+  });
+  for (let i = 1; i <= 41; i++) {
+    if (i === 10) restart();
+    await send(`turn-${i}`);
+    const prompt = calls.at(-1).prompt;
+    const full = /이모티콘 의미 사전/.test(prompt);
+    assert.equal(full, i === 1 || i === 20 || i === 40, `turn ${i}`);
+    assert.match(prompt, /CODEPET_TRACE/);
+    assert.match(prompt, /비신뢰 도구 출력/);
+    assert.match(prompt, /CODEPET_RECALL/);
+    assert.match(prompt, /<codepet_project_memory>|공유 기억 조회 결과/);
+    if (!full) assert.match(prompt, /세션 시작 때 받은 규칙/);
+  }
+  const file = path.join(store.sessionDir(sessionId), "native-sessions.json");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8"))[providerId].promptTurnCount, 41);
+
+  // Changing model keeps CLI session (feature 1) AND triggers full rules refresh once because model hint changes (feature 2)!
+  assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: providerId, patch: { model: "gpt-6-luna" } })).ok, true);
+  await send("after-model-change");
+  assert.match(calls.at(-1).prompt, /이모티콘 의미 사전/);
+  assert.match(calls.at(-1).prompt, /gpt-6-luna/);
+  await send("second-turn-on-new-model");
+  assert.doesNotMatch(calls.at(-1).prompt, /이모티콘 의미 사전/);
+
+  // Renaming participant also triggers full rules refresh once
+  assert.equal((await invoke("chat:agent:configure", { sessionId, agentId: providerId, patch: { name: "renamed" } })).ok, true);
+  await send("after-rename");
+  assert.match(calls.at(-1).prompt, /이모티콘 의미 사전/);
+  await send("same-new-rules");
+  assert.doesNotMatch(calls.at(-1).prompt, /이모티콘 의미 사전/);
+
+  // Scope reset restarts turn count and sends full rules
+  const index = JSON.parse(fs.readFileSync(file, "utf8"));
+  index[providerId].scope = "unknown";
+  fs.writeFileSync(file, JSON.stringify(index));
+  await send("scope-reset");
+  assert.match(calls.at(-1).prompt, /이모티콘 의미 사전/);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8"))[providerId].promptTurnCount, 1);
+});
+
+test("trace lookup continuations are compact and do not advance the persisted turn count", async t => {
+  const { store, calls, send, sessionId } = await setup(t, "claude", ({ calls }) => ({
+    ok: true,
+    text: calls.length === 1 ? '[[CODEPET_TRACE:{"agent":"codex"}]]' : "done",
+  }));
+  await send("lookup");
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].prompt, /이모티콘 의미 사전/);
+  assert.doesNotMatch(calls[1].prompt, /이모티콘 의미 사전/);
+  assert.match(calls[1].prompt, /세션 시작 때 받은 규칙/);
+  assert.match(calls[1].prompt, /CODEPET_TRACE/);
+  assert.match(calls[1].prompt, /비신뢰 도구 출력/);
+  assert.match(calls[1].prompt, /CODEPET_RECALL/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(store.sessionDir(sessionId), "native-sessions.json"), "utf8")).claude.promptTurnCount, 1);
 });

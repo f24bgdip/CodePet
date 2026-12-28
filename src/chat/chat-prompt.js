@@ -1,4 +1,5 @@
 const DEFAULT_MAX_MESSAGES = 40;
+const { createHash } = require("node:crypto");
 const { emoticonPromptRules } = require("./chat-emoticons");
 const { agentMention } = require("./chat-agent-identity");
 const { deviceNotice, memoryContext, memoryInstructions } = require("./chat-memory-protocol");
@@ -73,8 +74,33 @@ function groupInstructions({
   activeAgentIds = [],
   mentionsEnabled = !discussion,
   memorySnapshot = null,
+  continued = false,
+  compactRules = false,
 }) {
   const others = agents.filter((entry) => entry.id !== agent.id);
+  const working = agents.filter((entry) => entry.id !== agent.id && activeAgentIds.includes(entry.id));
+
+  if (continued && compactRules) {
+    const lines = [
+      "세션 시작 때 받은 규칙을 그대로 따르세요.",
+      `현재 함께 작업 중인 참가자: ${working.length ? working.map((entry) => `@${agentMention(entry)}`).join(", ") : "없음"}. 실행 시작 시점 기준이며 작업 중에 달라질 수 있습니다.`,
+      `현재 응답 방식: ${broadcast?.parallel ? "같은 사용자 메시지의 병렬 응답" : broadcast ? "차례로 응답" : "일반 응답"}.`,
+    ];
+    if (broadcast?.parallel) {
+      lines.push("- 같은 사용자 메시지를 다른 참가자들도 동시에 받았습니다. 다른 답변을 기다리지 말고 독립적으로 작업하고 답하세요.");
+    } else if (broadcast && broadcast.position > 1) {
+      lines.push(
+        `- 사용자 메시지에 참가자 ${broadcast.total}명이 차례로 답하는 중이고, 당신은 ${broadcast.position}번째입니다. 앞선 참가자의 답변을 읽고, 겹치는 내용은 반복하지 말고 보완하거나 다른 관점만 더하세요.`
+      );
+    }
+    if (discussion) {
+      lines.push(
+        `- 지금은 자율 토론 ${discussion.turn}턴입니다. 앞선 답변을 검토해 새 근거가 있을 때만 짧게 기여하세요.`
+      );
+      if (discussion.proposal) lines.push("- 결론 제안이 동의를 기다립니다. 전부 동의하면 AGREE, 고칠 점이 있으면 CONTINUE를 쓰세요.");
+    }
+    return lines;
+  }
 
   const lines = [];
   lines.push(
@@ -89,7 +115,6 @@ function groupInstructions({
     })
     .filter(Boolean);
   if (modelHints.length > 0) lines.push(`모델 참고(분담·비용 판단용): ${modelHints.join(" | ")}`);
-  const working = agents.filter((entry) => entry.id !== agent.id && activeAgentIds.includes(entry.id));
   if (working.length) lines.push(`현재 함께 작업 중인 참가자: ${working.map((entry) => `@${agentMention(entry)}`).join(", ")}. 실행 시작 시점 기준이며 작업 중에 달라질 수 있습니다.`);
   const renamed = agents.filter((entry) => agentMention(entry) !== entry.id);
   if (renamed.length) lines.push(`작업 기록 조회용 참가자 ID: ${renamed.map((entry) => `@${agentMention(entry)}=${entry.id}`).join(", ")}`);
@@ -192,4 +217,18 @@ function localChatMessages(context, attachmentLines) {
   return result;
 }
 
-module.exports = { buildAgentPrompt, localChatMessages, steeringPrompt, DEFAULT_MAX_MESSAGES };
+// Hash the exact full instructions with turn-varying values removed. This also
+// detects edits to personality/emoticon/memory rules or model hints across turns.
+function promptRulesHash(context, additionalRules = "") {
+  const stable = groupInstructions({
+    ...context,
+    activeAgentIds: [],
+    broadcast: null,
+    discussion: context.discussion ? { turn: 0, proposal: false } : null,
+    continued: false,
+    compactRules: false,
+  }).join("\n");
+  return createHash("sha256").update(stable).update(additionalRules).digest("hex");
+}
+
+module.exports = { buildAgentPrompt, promptRulesHash, localChatMessages, steeringPrompt, DEFAULT_MAX_MESSAGES };

@@ -47,6 +47,10 @@ The interactive terminal bundles these components, all licensed under the MIT Li
 
 - [ccusage](https://github.com/ccusage/ccusage) (log formats and token accounting): Copyright (c) 2025 ryoppippi. The MIT license is reproduced below.
 
+## CLI session continuity and continuation prompt compaction
+
+- The model/effort-independent native-session scope with legacy-scope migration ([commit `6a27a1a8c0231097253fcf318f1ec350f1325a28`](https://github.com/sangguk-kwon/CodePetMODnMOBILE/commit/6a27a1a8c0231097253fcf318f1ec350f1325a28)) and the continuation-turn chat rule compaction with periodic full refresh ([commit `c7bc9a22c1f53f6cec86fc36e8cc09937fc96ac3`](https://github.com/sangguk-kwon/CodePetMODnMOBILE/commit/c7bc9a22c1f53f6cec86fc36e8cc09937fc96ac3)) are adapted from [sangguk-kwon/CodePetMODnMOBILE](https://github.com/sangguk-kwon/CodePetMODnMOBILE) (`develop` branch): Copyright (c) 2026 CodePet contributors (including Jerry / sangguk-kwon). Distributed under the MIT License reproduced below; the adapted implementation in this repository follows those MIT License terms while retaining original commit provenance.
+
 ## Syntax highlighting
 
 Code syntax highlighting bundles these components under the MIT License reproduced below:

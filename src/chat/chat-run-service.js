@@ -6,13 +6,44 @@ const { buildAgentInvocation, buildDeliveries } = require("./chat-argv");
 const { MAX_ARGV_PROMPT_CHARS } = require("./chat-agent-runner");
 const { createLineParser } = require("./chat-events");
 const { withRealPwshPath } = require("./windows-pwsh-path");
-const { runWithTraceAccess } = require("./chat-trace-access");
-const { buildAgentPrompt, localChatMessages, steeringPrompt } = require("./chat-prompt");
+const { runWithTraceAccess, recallInstructions, traceInstructions } = require("./chat-trace-access");
+const { buildAgentPrompt, promptRulesHash, localChatMessages, steeringPrompt } = require("./chat-prompt");
 const { NativeSessionLink } = require("./chat-native-sessions");
-const { readMessageRange } = require("./chat-history");
+const { readMessageRange, reverseMessages } = require("./chat-history");
 const { recallConversation } = require("./chat-recall");
 const { runLocalModel } = require("./local-models");
 const { codexImageFiles, captureResponseImages } = require("./chat-response-images");
+
+const LEGACY_TRANSCRIPT_SCAN_LIMIT = 200;
+
+function collectLegacyScopeCandidates(transcriptPath, agent, record, config) {
+  const models = new Set([agent.model, agent.defaultModel, config?.model, agent.unavailableSelection?.model, "default"]
+    .filter(value => typeof value === "string" && value));
+  const efforts = new Set([agent.effort, agent.defaultEffort, config?.effort, agent.unavailableSelection?.effort, "default"]
+    .filter(value => typeof value === "string" && value));
+  for (const option of record?.modelOptions || []) {
+    if (typeof option?.id === "string" && option.id) models.add(option.id);
+    for (const effort of option?.efforts || []) {
+      if (typeof effort === "string" && effort) efforts.add(effort);
+    }
+  }
+  for (const model of record?.models || []) {
+    if (typeof model === "string" && model) models.add(model);
+  }
+  for (const effort of record?.efforts || []) {
+    if (typeof effort === "string" && effort) efforts.add(effort);
+  }
+  if (transcriptPath) {
+    let scanned = 0;
+    for (const message of reverseMessages(transcriptPath)) {
+      if (++scanned > LEGACY_TRANSCRIPT_SCAN_LIMIT) break;
+      if (message.authorType !== "agent" || message.author !== agent.id || !message.agentMeta) continue;
+      if (typeof message.agentMeta.model === "string" && message.agentMeta.model) models.add(message.agentMeta.model);
+      if (typeof message.agentMeta.effort === "string" && message.agentMeta.effort) efforts.add(message.agentMeta.effort);
+    }
+  }
+  return { models, efforts };
+}
 
 function createChatRunService({
   services, runAgentProcess, attachmentContextLines, options, pendingProcesses, codexRooms, accountService,
@@ -103,6 +134,7 @@ function createChatRunService({
       const canDeliverDuringRun = providerId === "codex" || Boolean(invocation.createInputSession);
       const nativeImages = new Set();
       let native = null;
+      let rulesPlan = null;
       let cancelled = false;
       const historyWindow = promptContext?.historyWindow || promptContext?.messages || [];
       const throughId = historyWindow.at(-1)?.id || null;
@@ -116,7 +148,7 @@ function createChatRunService({
         taskMessageId: promptContext?.workTaskMessageId,
         prompt: fullPrompt,
         emitEvent,
-        startRun: ({ prompt: nextPrompt, continuationPrompt, traceContext, onTrace, onEvent }) => {
+        startRun: ({ prompt: nextPrompt, continuationPrompt, traceContext, compactTraceContext, onTrace, onEvent }) => {
           if (promptContext?.memorySnapshot && !memoryScopeMatches(services.store.readMeta(sessionId), promptContext.memorySnapshot)) {
             throw new Error(uiText("스레드의 프로젝트가 바뀌었어요."));
           }
@@ -133,33 +165,58 @@ function createChatRunService({
             const scope = {
               providerId, profileKey: config.profileKey || null, activeKey, home,
               cwd: invocation.cwd, permissionMode, autoApprove: invocationInput.autoApprove,
-              model: agent.model || "default", effort: agent.effort || "default",
             };
-            const requestedScope = agent.unavailableSelection && { ...scope, ...agent.unavailableSelection };
-            const protectedScopes = requestedScope ? [requestedScope] : [];
-            if (runtime && requestedScope) protectedScopes.push({ ...requestedScope, home: sourceHome });
+            const { models, efforts } = collectLegacyScopeCandidates(
+              services.store.transcriptPath(sessionId), agent, record, config
+            );
+            const legacyScopes = [];
+            for (const model of models) for (const effort of efforts) {
+              legacyScopes.push({ scope: { ...scope, model, effort } });
+              if (runtime && sourceHome !== home) legacyScopes.push({
+                scope: { ...scope, home: sourceHome, model, effort }, migrate: runtime.migrate,
+              });
+            }
+            if (runtime && sourceHome !== home) legacyScopes.push({
+              scope: { ...scope, home: sourceHome }, migrate: runtime.migrate,
+            });
+            const protectedScopes = agent.unavailableSelection
+              ? [scope, ...legacyScopes.map(candidate => candidate.scope)]
+              : [];
             native = new NativeSessionLink(services.store, sessionId, agent.id, scope, {
-              legacyScope: runtime ? { ...scope, home: sourceHome } : null,
-              migrate: runtime?.migrate,
+              legacyScopes,
               protectedScopes,
               memoryProjectId: meta.projectId || null,
             });
+            const hasFullPromptContext = Boolean(promptContext?.agent && Array.isArray(promptContext.agents));
+            if (hasFullPromptContext) {
+              const staticLookupRules = [
+                services.traceStore ? traceInstructions([]) : "",
+                recallInstructions(),
+              ].filter(Boolean).join("\n");
+              rulesPlan = native.planPromptRules(promptRulesHash({ ...promptContext, permissionMode }, staticLookupRules));
+            }
             if (providerId === "codex" && native.cliSessionId) codexRooms.set(native.cliSessionId, sessionId);
           }
           let processPrompt = nextPrompt;
           let delivery;
+          const hasFullPromptContext = Boolean(promptContext?.agent && Array.isArray(promptContext.agents));
           if (continuationPrompt && native.cliSessionId) {
-            processPrompt = continuationPrompt;
+            processPrompt = hasFullPromptContext
+              ? [buildAgentPrompt({ ...promptContext, permissionMode, messages: [], maxMessages: 0,
+                  continued: true, compactRules: true, extraLines: [continuationPrompt] }),
+                compactTraceContext].filter(Boolean).join("\n")
+              : continuationPrompt;
           } else if (!continuationPrompt && promptContext) {
             const continued = Boolean(native.cliSessionId && (native.lastMessageId || native.deliveredAhead.size));
             const history = native.lastMessageId ? readMessageRange(services.store.transcriptPath(sessionId), {
               afterId: native.lastMessageId, throughId, agentId: agent.id, allowEarlierSnapshot: true,
             }) : historyWindow;
             if (history === null) throw new Error(uiText("CLI 세션의 대화 연결 위치를 찾지 못했습니다."));
-            delivery = native.planDelivery(history, promptContext.withheldMessageIds);
-            if (continued) {
-              processPrompt = [buildAgentPrompt({ ...promptContext, messages: delivery.messages, maxMessages: Infinity, continued: true }),
-                promptContext.delegationNote, ...extraLines, traceContext].filter(Boolean).join("\n");
+            delivery = native.planDelivery(history, promptContext.withheldMessageIds, rulesPlan);
+            if (continued && hasFullPromptContext) {
+              const compactRules = rulesPlan?.full === false;
+              processPrompt = [buildAgentPrompt({ ...promptContext, permissionMode, messages: delivery.messages, maxMessages: Infinity, continued: true, compactRules }),
+                promptContext.delegationNote, ...extraLines, compactRules ? compactTraceContext : traceContext].filter(Boolean).join("\n");
             }
           }
           const continuedInvocation = buildAgentInvocation({ ...invocationInput, cliSessionId: native.cliSessionId });
