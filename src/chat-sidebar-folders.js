@@ -301,6 +301,43 @@ function openSessionMenu(anchor, entry) {
       root.append(button);
     };
     const project = projects.find(({ id }) => id === entry.projectId);
+    if (projects.length > 0 || entry.projectId) {
+      const label = document.createElement("span");
+      label.className = "project-section-label";
+      label.textContent = uiText("프로젝트로 이동");
+      root.append(label);
+      const list = document.createElement("div");
+      list.className = "session-menu-project-list";
+      root.append(list);
+      const busy = entry.status === "running" || entry.attention === "approval"
+        || (entry.id === activeSessionId && (changingProject || changingWorkspace));
+      const worktreeLocked = entry.id === activeSessionId && Boolean(sessionMeta?.worktree);
+      const addProjectItem = (text, projectId, current) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "button popover-submit session-menu-item";
+        button.textContent = current ? `✓ ${text}` : text;
+        button.disabled = current || busy || worktreeLocked;
+        if (busy) button.title = uiText("진행 중인 작업을 마친 뒤 이동할 수 있습니다.");
+        else if (worktreeLocked) button.title = uiText("작업 환경을 로컬로 바꾼 뒤 프로젝트를 선택해 주세요.");
+        button.addEventListener("click", async () => {
+          button.disabled = true;
+          const result = await call(window.chatApi.sessionSetProject(entry.id, projectId));
+          if (popover.contains(button)) closePopover();
+          if (result) {
+            if (entry.archived) setArchiveOpen(projectId || sidebarOrdering.STANDALONE, true);
+            applyProjectState(result);
+            if (result.worktreeNotice) flashNotice(result.worktreeNotice, true);
+          }
+        });
+        list.append(button);
+      };
+      addProjectItem(uiText("프로젝트 없음"), null, !entry.projectId);
+      for (const item of projects) addProjectItem(item.name, item.id, entry.projectId === item.id);
+      const projectDivider = document.createElement("hr");
+      projectDivider.className = "popover-divider";
+      root.append(projectDivider);
+    }
     if (project) {
       const label = document.createElement("span");
       label.className = "project-section-label";
@@ -433,14 +470,24 @@ function applyProjectState(result) {
   if (result.sidebarLayout) sidebarLayout = result.sidebarLayout;
   const prevWorkspace = sessionMeta?.workspace || null;
   const prevProjectId = sessionMeta?.projectId || null;
+  const prevPermissionMode = sessionMeta?.permissionMode || "chat";
   if (result.meta && sessionMeta && result.meta.id === sessionMeta.id) {
     sessionMeta = result.meta;
     if (prevWorkspace !== (sessionMeta.workspace || null) || prevProjectId !== (sessionMeta.projectId || null)) setSidePanelOpen(false);
     renderHeader();
   } else {
     const entry = activeSessionEntry();
-    if (entry && sessionMeta && (entry.projectId !== sessionMeta.projectId || entry.workspace !== sessionMeta.workspace)) {
-      sessionMeta = { ...sessionMeta, projectId: entry.projectId, workspace: entry.workspace };
+    if (entry && sessionMeta && (
+      entry.projectId !== sessionMeta.projectId
+      || entry.workspace !== sessionMeta.workspace
+      || (entry.permissionMode || "chat") !== prevPermissionMode
+    )) {
+      sessionMeta = {
+        ...sessionMeta,
+        projectId: entry.projectId,
+        workspace: entry.workspace,
+        permissionMode: entry.permissionMode || "chat",
+      };
       if (prevWorkspace !== (sessionMeta.workspace || null) || prevProjectId !== (sessionMeta.projectId || null)) setSidePanelOpen(false);
       renderHeader();
     }

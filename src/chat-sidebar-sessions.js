@@ -114,7 +114,7 @@ function makeSessionItem(entry, group, project = null, archived = false) {
   moreBtn.type = "button";
   moreBtn.className = "session-action session-more-action";
   moreBtn.textContent = "⋯";
-  moreBtn.title = entry.archived ? uiText("보관 해제 / 폴더 이동") : uiText("폴더로 이동 / 보관");
+  moreBtn.title = entry.archived ? uiText("보관 해제 / 프로젝트 · 폴더 이동") : uiText("프로젝트 / 폴더 이동 · 보관");
   moreBtn.setAttribute("aria-label", moreBtn.title);
   moreBtn.disabled = !canOrganizeFolders();
   moreBtn.addEventListener("click", (event) => {

@@ -53,18 +53,39 @@ function registerProjectsIpc({
     })
   );
 
-  register("chat:sessions:set-project", wrap(({ sessionId, projectId = null }, _event, context) => {
+  register("chat:sessions:set-project", wrap(async ({ sessionId, projectId = null }, _event, context) => {
     requireWritableStore();
     requireSession(sessionId);
     requireStableWorkspace(sessionId);
     const meta = services.store.readMeta(sessionId);
-    if (!meta || meta.readOnly || sessionId !== getActiveSessionId(context)) throw new Error(uiText("현재 스레드를 변경할 수 없습니다."));
+    if (!meta || meta.readOnly) throw new Error(uiText("현재 스레드를 변경할 수 없습니다."));
     if (meta.projectId === projectId) return { meta: publicMeta(meta), ...sessionsPayload(context) };
-    requireEmptyThread(sessionId);
     if (meta.worktree) throw new Error(uiText("작업 환경을 로컬로 바꾼 뒤 프로젝트를 선택해 주세요."));
-    if (projectId !== null) services.store.updateProject(projectId, { collapsed: false });
-    if (projectId && !meta.workspace) return setInitialProjectWorkspace(sessionId, projectId, context);
-    return updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" }, context);
+    const room = rooms.get(sessionId);
+    const turns = room?.turnState();
+    if (room?.activeRuns || turns?.current || turns?.queue.length || turns?.deferred.length || room?.pendingApprovals?.size) {
+      throw new Error(uiText("진행 중인 작업을 마친 뒤 프로젝트 폴더를 변경해 주세요."));
+    }
+    if (services.workspaceTools?.sessionId === sessionId && services.workspaceTools.terminal) {
+      throw new Error(uiText("터미널 명령을 중지한 뒤 프로젝트 폴더를 변경해 주세요."));
+    }
+    if (projectId !== null) {
+      requireProject(projectId);
+      services.store.updateProject(projectId, { collapsed: false });
+    }
+    let result;
+    if (isEmptyThread(sessionId)) {
+      result = projectId && !meta.workspace
+        ? await setInitialProjectWorkspace(sessionId, projectId, context)
+        : updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" }, context);
+    } else {
+      const patch = projectId !== null
+        ? { projectId, workspace: null, folderId: null }
+        : { projectId: null, workspace: null, folderId: null, permissionMode: "chat" };
+      result = updateThreadWorkspace(sessionId, patch, context, { touchUpdatedAt: false, applyPendingAutoApprove: false });
+    }
+    broadcast("chat:sessions-changed", sessionsPayload());
+    return result;
   }));
 
   register("chat:competition", wrap(async ({ sessionId, action, input }, event, context) => {

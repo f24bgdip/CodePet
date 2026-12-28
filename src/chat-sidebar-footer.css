@@ -290,3 +290,8 @@ button.sidebar-usage-note:hover {
   text-align: left;
   margin-top: 4px;
 }
+
+.session-menu-popover .session-menu-project-list {
+  max-height: 220px;
+  overflow-y: auto;
+}

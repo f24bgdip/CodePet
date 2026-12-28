@@ -27,7 +27,7 @@ function createChatProjectWorkspace({
     }
   }
 
-  function updateThreadWorkspace(sessionId, patch, context) {
+  function updateThreadWorkspace(sessionId, patch, context, { touchUpdatedAt = true, applyPendingAutoApprove = true } = {}) {
     if (services.workspaceTools?.sessionId === sessionId) closeWorkspaceTools();
     // Consume the opt-in once, when a new local thread receives its first workspace.
     // Reopening a room or changing the global setting never overwrites an agent's choice.
@@ -36,7 +36,7 @@ function createChatProjectWorkspace({
         && current.permissionMode !== "workspace-write" && Object.values(current.agents || {}).some(agent => agent?.autoApprove)) {
       throw new Error(uiText("먼저 도구 자동 승인을 꺼 주세요."));
     }
-    if (current.pendingToolAutoApprove && (patch.workspace || patch.projectId)) {
+    if (applyPendingAutoApprove && current.pendingToolAutoApprove && (patch.workspace || patch.projectId)) {
       patch = { ...patch, pendingToolAutoApprove: false };
       if (!context && patch.permissionMode === "workspace-write" && generalSettings().defaultToolAutoApprove) {
         patch.defaultToolAutoApprove = true;
@@ -45,7 +45,7 @@ function createChatProjectWorkspace({
         ]));
       }
     }
-    const meta = services.store.updateMeta(sessionId, patch);
+    const meta = services.store.updateMeta(sessionId, patch, { touchUpdatedAt });
     refreshRoomAgents(sessionId);
     return { meta: publicMeta(meta), ...sessionsPayload(context) };
   }

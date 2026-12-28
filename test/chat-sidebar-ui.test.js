@@ -241,6 +241,8 @@ function createFixture({ readOnly = false } = {}) {
     sidebarRenderPending: false,
     storeReadOnly: readOnly,
     activeSessionId: "s1",
+    changingProject: false,
+    changingWorkspace: false,
     sessionMeta: null,
     activeSessionEntry: () => null,
     renderEmptyThread: () => {},
@@ -667,7 +669,7 @@ test("sidebar rows omit braille grips and render unified SVG icons for pin, rena
   assert.equal(actions.length, 4);
   assert.deepEqual(
     actions.map((btn) => btn.title),
-    ["대화 고정", "이름 바꾸기", "폴더로 이동 / 보관", "휴지통으로 이동 (30일 후 정리)"]
+    ["대화 고정", "이름 바꾸기", "프로젝트 / 폴더 이동 · 보관", "휴지통으로 이동 (30일 후 정리)"]
   );
   assert.deepEqual(
     actions.map((btn) => btn.children[0]?.dataset?.templateId),
@@ -834,4 +836,50 @@ test("Escape cancels an active sidebar drag and read-only mode disables drag att
   const roItem = readOnlyUi.sessionListEl.querySelector(".session-item");
   assert.equal(roItem.dataset.sidebarOrderId, undefined);
   assert.equal(roItem.getAttribute("data-sidebar-drag-zone"), null);
+});
+
+test("session menu moves standalone and project threads across projects and disables items while running", async () => {
+  const ui = createFixture();
+  const projectMoves = [];
+  ui.win.chatApi.sessionSetProject = async (sessionId, projectId) => {
+    projectMoves.push([sessionId, projectId]);
+    const targetProject = ui.context.projects.find((item) => item.id === projectId);
+    const sessions = ui.context.sessions.map((entry) => entry.id === sessionId
+      ? { ...entry, projectId, folderId: null, workspace: targetProject?.path || null }
+      : entry);
+    return {
+      ok: true,
+      projects: ui.context.projects,
+      sessions,
+      meta: { id: sessionId, projectId, workspace: targetProject?.path || null },
+    };
+  };
+
+  // Standalone thread s3 ("독립 채팅") can be moved into CodePet (p1)
+  const items = ui.sessionListEl.querySelectorAll(".session-item");
+  const standaloneMore = items[2].querySelector(".session-more-action");
+  standaloneMore.dispatch("click");
+  const projectList = ui.popover.querySelector(".session-menu-project-list");
+  assert.ok(projectList, "session menu renders project list for standalone thread");
+  const projectButtons = projectList.querySelectorAll("button");
+  assert.deepEqual(projectButtons.map((btn) => [btn.textContent, btn.disabled]), [
+    ["✓ 프로젝트 없음", true],
+    ["CodePet", false],
+    ["Docs", false],
+  ]);
+
+  projectButtons[1].dispatch("click");
+  await settleUi();
+  assert.deepEqual(projectMoves, [["s3", "p1"]]);
+  assert.equal(ui.popover.hidden, true);
+  assert.equal(ui.context.sessions.find((entry) => entry.id === "s3").projectId, "p1");
+
+  // Running thread disables project move buttons with reason title
+  ui.context.sessions[0].status = "running";
+  ui.context.renderSessions();
+  const runningMore = ui.sessionListEl.querySelectorAll(".session-item")[0].querySelector(".session-more-action");
+  runningMore.dispatch("click");
+  const runningButtons = ui.popover.querySelector(".session-menu-project-list").querySelectorAll("button");
+  assert.ok(runningButtons.every((btn) => btn.disabled));
+  assert.equal(runningButtons[2].title, "진행 중인 작업을 마친 뒤 이동할 수 있습니다.");
 });

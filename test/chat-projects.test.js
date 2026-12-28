@@ -263,17 +263,18 @@ test("read-only project IPC refuses changes before opening the system picker", a
   assert.equal(pickerCalls, 0);
 });
 
-test("an empty thread can select a project in place, and sending locks its workspace", async (t) => {
+test("an empty thread can select a project in place, and non-empty threads can move projects without escalating permissions", async (t) => {
   const { workspace, storeRoot } = fixture(t);
   const invoke = projectIpc(t, storeRoot, {
     async showOpenDialog() { return { filePaths: [workspace] }; },
-  });
+  }, () => ({ defaultPermissionMode: "workspace-write", defaultWorkspaceMode: "local" }));
   const { project } = await invoke("projects:create");
   const { activeSessionId: sessionId } = await invoke("sessions:create");
   const assigned = await invoke("sessions:set-project", { sessionId, projectId: project.id });
   assert.equal(assigned.meta.id, sessionId);
   assert.equal(assigned.meta.projectId, project.id);
   assert.equal(assigned.meta.workspace, workspace);
+  assert.equal(assigned.meta.permissionMode, "workspace-write");
   assert.equal(assigned.sessions.length, 1);
   const inherited = await invoke("sessions:create", { inheritProject: true });
   assert.equal(inherited.session.meta.projectId, project.id);
@@ -281,12 +282,16 @@ test("an empty thread can select a project in place, and sending locks its works
   const detached = await invoke("sessions:set-project", { sessionId, projectId: null });
   assert.equal(detached.meta.projectId, null);
   assert.equal(detached.meta.workspace, null);
+  assert.equal(detached.meta.permissionMode, "chat");
   assert.equal((await invoke("sessions:set-project", { sessionId, projectId: "missing" })).ok, false);
   const sent = await invoke("send", { sessionId, text: "Hello there" });
   assert.equal(sent.ok, true);
-  const locked = await invoke("sessions:set-project", { sessionId, projectId: project.id });
-  assert.equal(locked.ok, false);
-  assert.match(locked.error, /메시지/);
+  assert.equal((await invoke("worktree:set", { sessionId, mode: "worktree" })).ok, false);
+  const movedAfterSend = await invoke("sessions:set-project", { sessionId, projectId: project.id });
+  assert.equal(movedAfterSend.ok, true);
+  assert.equal(movedAfterSend.meta.projectId, project.id);
+  assert.equal(movedAfterSend.meta.workspace, workspace);
+  assert.equal(movedAfterSend.meta.permissionMode, "chat");
 });
 
 test("changing a project folder updates non-worktree threads, preserves worktrees, and rejects duplicates", async (t) => {

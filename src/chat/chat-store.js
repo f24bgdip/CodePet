@@ -126,12 +126,15 @@ function searchSnippet(text, matchIndex, matchLength) {
 
 class ChatStore {
   constructor(options = {}) {
+    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+      throw new TypeError("ChatStore options must be an object.");
+    }
     this.root = options.root || defaultRoot(options.env);
     this.now = options.now || (() => Date.now());
     this.trashRetentionMs = Number.isFinite(options.trashRetentionMs)
       ? options.trashRetentionMs
       : TRASH_RETENTION_MS;
-    this.readOnly = false;
+    this.readOnly = true;
     this.index = { schemaVersion: STORE_SCHEMA_VERSION, projects: [], sessions: [] };
     this.projectsById = new Map();
     this.config = { schemaVersion: STORE_SCHEMA_VERSION };
@@ -179,6 +182,7 @@ class ChatStore {
   init() {
     if (this.initialized) return this;
     this.releaseWriter = require("./chat-writer-lock").acquireWriter(this.root);
+    this.readOnly = false;
     try {
     fs.mkdirSync(this.sessionsRoot(), { recursive: true });
     fs.mkdirSync(this.trashRoot(), { recursive: true });
@@ -233,6 +237,7 @@ class ChatStore {
   }
 
   patchConfig(patch) {
+    if (this.readOnly) return this.config;
     this.config = { ...this.config, ...patch, schemaVersion: STORE_SCHEMA_VERSION };
     this.persistConfig();
     return this.config;
@@ -299,7 +304,7 @@ class ChatStore {
   }
 
   setProjects(projects, persist) {
-    if (persist) {
+    if (persist && !this.readOnly) {
       const config = { ...this.config, projects };
       writeJsonAtomic(this.configPath(), config);
       this.config = config;
@@ -707,11 +712,16 @@ class ChatStore {
     return next;
   }
 
-  updateMeta(id, patch) {
+  updateMeta(id, patch, { touchUpdatedAt = true } = {}) {
     const meta = this.readMeta(id);
     if (!meta) return null;
     if (this.readOnly || meta.readOnly) return meta;
-    const next = this.withProject({ ...meta, ...patch, id, updatedAt: this.now() });
+    const next = this.withProject({
+      ...meta,
+      ...patch,
+      id,
+      updatedAt: touchUpdatedAt ? this.now() : meta.updatedAt,
+    });
     writeJsonAtomic(this.metaPath(id), next);
     const entryIndex = this.index.sessions.findIndex((entry) => entry.id === id);
     if (entryIndex >= 0) this.index.sessions[entryIndex] = this.indexEntryFrom(next);
