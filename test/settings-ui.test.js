@@ -525,6 +525,7 @@ test("the first saved AGY profile is displayed as Scribe even when its label is 
     { key: "agy-profile", label: "writer@example.test", active: false },
   ] });
   const find = (node, className) => node.className === className ? node : node.children.map(child => find(child, className)).find(Boolean);
+  assert.equal(find(group, "provider-title").children[1].textContent, "Antigravity");
   assert.equal(find(group, "account-avatar").textContent, "S");
   assert.equal(find(group, "list-copy").children[0].children[0].textContent, "Scribe");
 });

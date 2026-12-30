@@ -303,7 +303,7 @@ function createAccountActions({
   function buildProviderAccountSubmenu() {
     return [
       { label: "Codex", submenu: buildCodexAccountSubmenu() },
-      { label: "AGY", submenu: buildSimpleProviderSubmenu(antigravityAccountSwitcher, "agy", "AGY") },
+      { label: "Antigravity", submenu: buildSimpleProviderSubmenu(antigravityAccountSwitcher, "agy", "Antigravity") },
       { label: "Claude", submenu: buildSimpleProviderSubmenu(claudeAccountSwitcher, "claude", "Claude") },
     ];
   }

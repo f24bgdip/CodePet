@@ -44,7 +44,7 @@ function createUsage({
     if (!commandPath) {
       return {
         accounts: antigravityAccountSwitcher.listProfiles(),
-        usage: { id: "agy", label: "AGY", error: uiText("조회 실패"), gauges: [] },
+        usage: { id: "agy", label: "Antigravity", error: uiText("조회 실패"), gauges: [] },
       };
     }
 
@@ -61,11 +61,11 @@ function createUsage({
       } catch {
         // 로그인 저장소가 없어도 CLI가 응답한 사용량은 표시합니다.
       }
-      usage = { id: "agy", label: "AGY", gauges: data.gauges };
+      usage = { id: "agy", label: "Antigravity", gauges: data.gauges };
     } catch (error) {
       usage = {
         id: "agy",
-        label: "AGY",
+        label: "Antigravity",
         error: uiText("조회 실패"),
         authRequired: error.status === 401,
         gauges: [],

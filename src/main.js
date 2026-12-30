@@ -660,7 +660,7 @@ if (!relaunchingForX11) app.whenReady().then(() => {
   checkForAutomaticUpdate();
   if (!nativePetUi) {
     registerCodexWatcher();
-    registerExternalWatcher(antigravityWatcher, "AGY");
+    registerExternalWatcher(antigravityWatcher, "Antigravity");
     registerExternalWatcher(claudeWatcher, "Claude");
     createTray();
     chatFeature.refreshAttentionBadge();
@@ -676,7 +676,7 @@ if (!relaunchingForX11) app.whenReady().then(() => {
       return { usage, accounts: current.hasAuth ? [{ key: current.key || current.accountId || current.email || "current",
         active: true, hasAuth: true, email: current.email, label: current.label, plan: current.planType }] : [] };
     } },
-    { id: "agy", label: "AGY", load: loadAntigravityProvider },
+    { id: "agy", label: "Antigravity", load: loadAntigravityProvider },
     { id: "claude", label: "Claude", load: loadClaudeProvider },
   ]);
   desktop.usageMonitor.on("update", chatFeature.updateUsageMini);
@@ -890,7 +890,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
     autoStartBlocked: Boolean(autoLaunch.blocked),
     providers: [
       { id: "codex", label: "Codex", accounts: codexAccounts },
-      { id: "agy", label: "AGY", accounts: agy.accounts },
+      { id: "agy", label: "Antigravity", accounts: agy.accounts },
       { id: "claude", label: "Claude", accounts: claude.accounts },
     ],
     usage: [codexUsage, agy.usage, claude.usage],

@@ -6,7 +6,7 @@
   else root.codepetUsageStatsView = api;
 })(globalThis, function () {
   const SVG_NS = "http://www.w3.org/2000/svg";
-  const PROVIDER_LABELS = Object.freeze({ codex: "Codex", claude: "Claude", agy: "AGY" });
+  const PROVIDER_LABELS = Object.freeze({ codex: "Codex", claude: "Claude", agy: "Antigravity" });
   const PERIOD_OPTIONS = Object.freeze([
     { id: "today", label: "오늘" },
     { id: "7d", label: "7일" },

@@ -60,9 +60,10 @@
       const group = createElement("section", "provider-group");
       const heading = createElement("header", "provider-heading");
       const title = createElement("div", "provider-title");
+      const displayLabel = provider.id === "agy" ? "Antigravity" : provider.label;
       title.append(
-        createElement("span", "provider-mark", provider.label.slice(0, 1)),
-        createElement("h2", "", provider.label)
+        createElement("span", "provider-mark", displayLabel.slice(0, 1)),
+        createElement("h2", "", displayLabel)
       );
 
       const isCopilot = provider.id === "copilot";

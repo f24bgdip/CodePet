@@ -84,7 +84,7 @@ function closeMentionPopup() {
 
 const PARTIAL_MENTION = /(^|[\s([{])@([\p{L}\p{N}_-]*)$/u;
 const PARTIAL_SKILL = /(^|[\s([{])\$([\p{L}\p{N}_:.-]*)$/u;
-const SKILL_PROVIDER_LABELS = Object.freeze({ claude: "Claude", codex: "Codex", agy: "AGY" });
+const SKILL_PROVIDER_LABELS = Object.freeze({ claude: "Claude", codex: "Codex", agy: "Antigravity" });
 const SKILL_POPUP_LIMIT = 60;
 
 // Skills from every CLI on this computer and in the thread's workspace, for the $ picker.
