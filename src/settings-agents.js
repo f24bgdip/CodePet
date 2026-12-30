@@ -97,18 +97,6 @@
       }
     }
 
-    function renderMainAgentChoice() {
-      const select = $("#default-main-agent");
-      if (!select) return;
-      const candidates = team.members.filter(member => member.enabled !== false);
-      select.multiple = true;
-      replaceOptions(select,
-        candidates.map(member => new Option(member.name || member.mention || member.providerId, member.id)), team.mainMemberIds);
-      select.disabled = candidates.length === 0;
-      select.title = team.mainMemberIds.length
-        ? uiText("선택한 멤버가 모두 메인으로 응답합니다.") : uiText("선택하지 않으면 자동 선택합니다.");
-    }
-
     function renderArtworkPreview() {
       const artwork = globalThis.codepetChatArtwork;
       const character = artwork.localCharacter($("#local-character").value);
@@ -155,7 +143,6 @@
         team.members.some((member) => member.id === id && member.enabled !== false)))];
       team.mainMemberId = team.mainMemberIds[0] || "";
       if (redraw) drawMembers();
-      else renderMainAgentChoice();
       const chatMainAgents = [...new Set(team.mainMemberIds
         .map((id) => team.members.find((member) => member.id === id))
         .filter((member) => member && !member.profileKey).map((member) => member.providerId))];
@@ -165,12 +152,6 @@
 
     function selectMainMember(id) {
       team.mainMemberIds = id ? [id] : [];
-      persistTeam(true);
-    }
-
-    function selectMainMembers(ids) {
-      team.mainMemberIds = [...new Set((Array.isArray(ids) ? ids : []).filter((id) =>
-        team.members.some((member) => member.id === id && member.enabled !== false)))];
       persistTeam(true);
     }
 
@@ -436,7 +417,6 @@
       panel.replaceChildren(...team.members.map((member, index) => memberRow(member, index, providers)));
       if (!team.members.length) panel.append(createElement("p", "member-empty", uiText("등록된 멤버가 없습니다.")));
       renderRegistrationProviders();
-      renderMainAgentChoice();
     }
 
     function renderRegistrationProviders() {
@@ -531,10 +511,8 @@
     return {
       fillChatModelChoices,
       loadChatModels,
-      renderMainAgentChoice,
       renderChatDefaults,
       selectMainMember,
-      selectMainMembers,
       addMember,
       syncRegistrationAccounts,
       renderArtworkPreview,

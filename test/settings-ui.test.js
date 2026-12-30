@@ -589,7 +589,7 @@ test("registered members retain their identity and main selection through connec
     };
   }
   const panel = makeNode();
-  const elements = new Map(["#default-main-agent", "#register-provider", "#register-account", "#add-team-member"].map(id => [id, makeNode()]));
+  const elements = new Map(["#register-provider", "#register-account", "#add-team-member"].map(id => [id, makeNode()]));
   elements.set("#chat-pets", panel);
   const saved = [];
   const agents = createSettingsAgents({

@@ -152,7 +152,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
   const syncBubbleBgControl = () => themeController.syncBubbleBgControl();
   const syncBubbleTextControl = () => themeController.syncBubbleTextControl();
   const syncBubbleColorControls = () => themeController.syncBubbleColorControls();
-  const renderMainAgentChoice = () => agentsController.renderMainAgentChoice();
   const renderChatDefaults = () => agentsController.renderChatDefaults();
   const renderArtworkPreview = () => agentsController.renderArtworkPreview();
   const syncTaskbarControls = (batch) => accountsUsageController.syncTaskbarControls(batch);
@@ -198,8 +197,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#default-permission-mode").value = generalDraft.defaultPermissionMode;
     $("#default-tool-auto-approve").checked = generalDraft.defaultToolAutoApprove === true;
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
-    renderMainAgentChoice();
-
     // Pet panel
     replaceOptions(
       $("#pet"),
@@ -422,8 +419,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
     if (revert && Object.hasOwn(batch, "chatTeamDefaults") && !hasPendingKey("chatTeamDefaults")) renderChatDefaults();
     if (Object.hasOwn(batch, "memoryEmbeddings") && !hasPendingKey("memoryEmbeddings")) renderMemorySearch();
-    if ((Object.hasOwn(batch, "chatMainAgent") || Object.hasOwn(batch, "chatMainAgents")) &&
-        !hasPendingKey("chatMainAgent") && !hasPendingKey("chatMainAgents")) renderMainAgentChoice();
     if (Object.hasOwn(batch, "chatDefaultAccountParticipants") && !hasPendingKey("chatDefaultAccountParticipants")) renderChatDefaults();
     if (Object.hasOwn(batch, "chatAutoDelegate") && !hasPendingKey("chatAutoDelegate")) {
       if ($("#auto-delegate")) $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
@@ -515,9 +510,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     });
     $("#register-provider")?.addEventListener("change", agentsController.syncRegistrationAccounts);
     $("#add-team-member")?.addEventListener("click", agentsController.addMember);
-    $("#default-main-agent")?.addEventListener("change", () => {
-      agentsController.selectMainMembers([...$("#default-main-agent").selectedOptions].map((option) => option.value).filter(Boolean));
-    });
     $("#default-tool-auto-approve")?.addEventListener("change", async (event) => {
       const toggle = event.currentTarget;
       if (toggle.checked && !(await globalThis.codepetDialog.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 모든 프로젝트의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다."),

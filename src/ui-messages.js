@@ -2193,7 +2193,7 @@
   "기본 CLI": ["Default CLI", "既定の CLI", "默认 CLI", "預設 CLI"],
   "참가자 추가 (CLI·로컬·API 모델)": ["Add participant (CLI, local or API model)", "参加者を追加（CLI・ローカル・API モデル）", "添加参与者（CLI·本地·API 模型）", "新增參與者（CLI·本機·API 模型）"],
   "메인 에이전트": ["Main agent", "メインエージェント", "主要智能体", "主要代理程式"],
-  "여러 멤버를 선택할 수 있습니다. 모두 해제하면 자동 선택합니다.": ["Select multiple members. If you clear them all, selection is automatic.", "複数のメンバーを選択できます。すべて解除すると自動選択します。", "可以选择多个成员。全部取消后将自动选择。", "可以選擇多個成員。全部取消後會自動選擇。"],
+  "메인 에이전트는 여러 명 선택할 수 있습니다. 아무도 선택하지 않으면 자동 선택됩니다.": ["You can select multiple main agents. If none are selected, one is chosen automatically.", "メインエージェントは複数選べます。誰も選択していない場合は自動で選ばれます。", "可以选择多个主要智能体。如果一个都未选择，将自动选择。", "可以選擇多個主要代理程式。如果都未選取，將自動選擇。"],
   "메인 참가자 설정을 확인해 주세요.": ["Check the main participant settings.", "メイン参加者の設定を確認してください。", "请检查主要参与者设置。", "請檢查主要參與者設定。"],
   "이 에이전트를 메인 응답자에서 제외합니다": ["Exclude this agent from main responders", "このエージェントをメイン応答者から外します", "将此智能体从主要响应者中移除", "將此代理程式從主要回覆者中移除"],
   "새 스레드에 처음 참여하고 멘션 없는 메시지에 답하는 CLI": ["The CLI that starts in new threads and replies to messages without a mention", "新しいスレッドに最初から参加し、メンションなしのメッセージに返信する CLI", "新会话中默认加入并回复未提及消息的 CLI", "新會話中預設加入並回覆未提及訊息的 CLI"],
