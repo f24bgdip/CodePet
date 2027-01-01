@@ -1157,7 +1157,9 @@ class ChatRoom extends EventEmitter {
   // Only an explicit follow-up can call the same recipient twice in a single run.
   scheduleMentionReplies(agent, text, depth, attachments = [], turnRootId = null, routingAgents = this.agents, sourceMessageId = null, handoffEvidence = null, skipIds = null) {
     if (this.mentionsMuted) return [];
-    const mode = /^\s*\[(공유|추가)\]\s*(?=@)/u.exec(text)?.[1];
+    const rawMode = /^\s*\[(공유|共有|share|추가|追加|add)\]\s*(?=@)/iu.exec(text)?.[1]?.toLowerCase();
+    const mode = rawMode && (rawMode === "공유" || rawMode === "共有" || rawMode === "share") ? "share"
+      : rawMode ? "add" : null;
     const mentionedIds = parseMentions(text, routingAgents).filter(id => id !== agent.id);
     if (!mentionedIds.length) return [];
     const scheduled = [];
@@ -1166,10 +1168,13 @@ class ChatRoom extends EventEmitter {
     for (const agentId of mentionedIds) {
       const target = this.findAgent(agentId);
       if (!target || !target.available || target.enabled === false) continue;
-      const key = mode ? JSON.stringify([mode, agentId, text.trim().replace(/\s+/gu, " ")]) : agentId;
+      const normalizedText = mode
+        ? text.trim().replace(/^\[(?:공유|共有|share|추가|追加|add)\]/iu, `[${mode}]`).replace(/\s+/gu, " ")
+        : null;
+      const key = mode ? JSON.stringify([mode, agentId, normalizedText]) : agentId;
       if (skipIds?.has(key)) continue;
       skipIds?.add(key);
-      if (mode !== "공유") skipIds?.add(agentId);
+      if (mode !== "share") skipIds?.add(agentId);
       const activeTurn = sourceMessageId && !this.discussionActive && this.busyMessageMode?.(agentId) === "steer"
         && this.currentTurns.find(turn => turn.agent.id === agentId && !turn.context.discussion);
       const peerMessage = activeTurn ? {
@@ -1178,7 +1183,7 @@ class ChatRoom extends EventEmitter {
       } : null;
       // An informational note is already in shared history. Never queue a new
       // invocation for it, even on rejection, unsupported input or a lost ACK.
-      if (mode === "공유") {
+      if (mode === "share") {
         const active = this.steerRuns.get(agentId);
         if (peerMessage && active?.turnId === activeTurn.turnId && !active.retiring
           && active.run.canSteer !== false && typeof active.run.steer === "function") {

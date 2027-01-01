@@ -135,6 +135,28 @@ test("information never starts a turn or suppresses real work, explicit follow-u
   assert.equal(room.messages.at(-1).steeredPeerMessageIds.length, 2);
 });
 
+test("localized peer tags preserve behavior and share deduplication across aliases", async () => {
+  const { room, calls } = harness({ busyMessageMode: () => "steer" });
+  room.sendUserMessage("@codex @claude start");
+  const sender = calls.find(call => call.agent.id === "claude");
+  await tick();
+  const say = text => sender.emitEvent({ kind: "commentary", text });
+  say("[공유] @codex same update");
+  say("[共有] @codex same update");
+  say("[share] @codex same update");
+  say("[追加] @codex review this");
+  sender.completion.resolve({ ok: true, text: "done" });
+  await tick();
+  const target = calls.find(call => call.agent.id === "codex");
+  assert.deepEqual(target.received.map(message => message.text), [
+    "[공유] @codex same update",
+    "[追加] @codex review this",
+  ]);
+  target.completion.resolve({ ok: true, text: "done" });
+  await room.waitForIdle();
+  assert.equal(calls.length, 2);
+});
+
 for (const mode of ["queue", "steer"]) {
   test("a declined informational message never wakes the recipient in " + mode, async () => {
     const { room, calls } = harness({ busyMessageMode: () => mode, accept: () => false });

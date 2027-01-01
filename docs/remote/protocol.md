@@ -288,7 +288,7 @@ The allowlist lives in `src/remote/desktop-chat-contract.js` and is shared by th
 
 Hosts advertise `roomActions: true` on `/v1/health` for expanded room controls. The Android web client uses the same authenticated `/v4/invoke` methods for participant management, handoffs and `turnSendNow`. For a running recipient, peer mentions follow the recipient's busy-message setting. Accepted mentions appear in `steeredPeerMessageIds` on the run and saved reply. A rejected request remains queued, and a lost receipt never triggers an automatic second run.
 
-For peer messages, a leading `[공유] @name` sends information only to a running agent that accepts steering. It never starts or queues a turn. A leading `[추가] @name` allows a distinct follow-up request within the same run. Ordinary mentions still call each recipient at most once per run.
+For peer messages, the leading tags `[공유]`, `[共有]`, and `[share]` before `@name` send information only to a running agent that accepts steering. They never start or queue a turn. The leading tags `[추가]`, `[追加]`, and `[add]` allow a distinct follow-up request within the same run. Korean tags remain supported for compatibility. Ordinary mentions still call each recipient at most once per run.
 
 ### Host tools
 
