@@ -338,35 +338,28 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     const path = generalDraft.defaultWorkspacePath;
     const mode = generalDraft.defaultPermissionMode;
     const available = Boolean(path && state?.defaultWorkspaceAvailable);
-    const useDefault = mode !== "chat" && available;
-    const select = $("#default-permission-mode");
-    const chatLabel = select.options[0].textContent;
-    const permissionLabel = select.selectedOptions[0]?.textContent || chatLabel;
+    const status = mode === "chat" ? "chat" : !path ? "unset" : !available ? "unavailable" : "ready";
     const clear = $("#clear-default-workspace");
     const choose = $("#choose-default-workspace");
-    $("#default-workspace-path").textContent = path || uiText("지정 안 함");
+    const pathLabel = $("#default-workspace-path");
+    pathLabel.textContent = path || uiText("지정 안 함");
+    pathLabel.dataset.selected = Boolean(path);
     if (!path && clear === root.activeElement) choose.focus();
     clear.hidden = !path;
     choose.textContent = path ? available ? uiText("변경") : uiText("다시 선택") : uiText("폴더 선택");
     $("#default-tool-auto-approve").disabled = mode !== "workspace-write";
-    $("#preview-project-folder").textContent = generalDraft.defaultWorkspaceMode === "worktree"
-      ? uiText("프로젝트 폴더 (Git 프로젝트는 Worktree)") : uiText("프로젝트 폴더");
-    $("#preview-project-permission").textContent = permissionLabel;
-    $("#preview-default-folder").textContent = useDefault ? path : uiText("없음");
-    $("#preview-default-permission").textContent = useDefault ? permissionLabel : chatLabel;
 
-    if (mode === "chat") {
-      banner.dataset.status = "info";
-      banner.textContent = uiText("대화만 모드에서는 기본 워크스페이스를 사용하지 않습니다.");
-    } else if (!path) {
-      banner.dataset.status = "unset";
-      banner.textContent = uiText("기본 워크스페이스가 지정되지 않아 프로젝트를 지정하지 않은 새 스레드는 대화만 모드로 시작합니다.");
-    } else if (!available) {
-      banner.dataset.status = "unavailable";
-      banner.textContent = uiText("기본 워크스페이스를 사용할 수 없어 프로젝트를 지정하지 않은 새 스레드는 대화만 모드로 시작합니다. 폴더를 다시 선택하세요.");
+    const message = $("#workspace-default-message");
+    banner.dataset.status = status;
+    $("#workspace-default-warning").hidden = status !== "unset" && status !== "unavailable";
+    if (status === "chat") {
+      message.textContent = uiText("대화만 모드에서는 기본 워크스페이스를 사용하지 않습니다.");
+    } else if (status === "unset") {
+      message.textContent = uiText("기본 워크스페이스가 지정되지 않아 프로젝트를 지정하지 않은 새 스레드는 대화만 모드로 시작합니다.");
+    } else if (status === "unavailable") {
+      message.textContent = uiText("기본 워크스페이스를 사용할 수 없어 프로젝트를 지정하지 않은 새 스레드는 대화만 모드로 시작합니다. 폴더를 다시 선택하세요.");
     } else {
-      banner.dataset.status = "info";
-      banner.textContent = uiText("프로젝트를 지정하지 않은 새 스레드는 기본 워크스페이스에 선택한 권한을 적용합니다.");
+      message.textContent = uiText("프로젝트를 지정하지 않은 새 스레드는 기본 워크스페이스에 선택한 권한을 적용합니다.");
     }
   }
 
@@ -598,7 +591,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       button.addEventListener("click", () => {
         generalDraft.defaultWorkspaceMode = button.dataset.workspaceMode;
         setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
-        renderWorkspaceDefaults();
         void queueSettingsSave({ defaultWorkspaceMode: generalDraft.defaultWorkspaceMode });
       });
     }

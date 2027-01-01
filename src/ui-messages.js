@@ -2,18 +2,11 @@
   if (typeof module === "object" && module.exports) module.exports = messages;
   else root.codepetUiMessages = messages;
 })(globalThis, {
-  "없음": ["None", "なし", "无", "無"],
   "기본 워크스페이스": ["Default workspace", "既定のワークスペース", "默认工作区", "預設工作區"],
   "기본 워크스페이스 선택": ["Choose default workspace", "既定のワークスペースを選択", "选择默认工作区", "選擇預設工作區"],
   "이 PC에서 프로젝트를 지정하지 않고 새 스레드를 시작할 때 사용할 폴더입니다.": ["Used for new threads started without a project on this PC.", "このPCでプロジェクトを指定せずに新しいスレッドを開始するときに使うフォルダーです。", "用于在这台电脑上不指定项目而新建会话时。", "用於在這台電腦上不指定專案而新增會話時。"],
-  "새 스레드 시작 미리보기": ["New thread preview", "新規スレッド作成時の動作プレビュー", "新会话启动预览", "新會話啟動預覽"],
-  "시작 방식": ["Start method", "作成方法", "启动方式", "啟動方式"],
-  "시작 권한": ["Starting permissions", "開始時の権限", "初始权限", "初始權限"],
-  "프로젝트 지정": ["With a project", "プロジェクト指定あり", "指定项目", "指定專案"],
-  "프로젝트 미지정": ["Without a project", "プロジェクト未指定", "未指定项目", "未指定專案"],
   "지정 안 함": ["Not set", "未設定", "未设置", "未設定"],
   "다시 선택": ["Choose again", "再選択", "重新选择", "重新選擇"],
-  "프로젝트 폴더 (Git 프로젝트는 Worktree)": ["Project folder (Worktree for Git projects)", "プロジェクトフォルダー（Git プロジェクトでは Worktree）", "项目文件夹（Git 项目使用 Worktree）", "專案資料夾（Git 專案使用 Worktree）"],
   "대화만 모드에서는 기본 워크스페이스를 사용하지 않습니다.": ["Chat-only mode does not use the default workspace.", "「チャットのみ」では既定のワークスペースを使いません。", "仅聊天模式不使用默认工作区。", "僅聊天模式不使用預設工作區。"],
   "기본 워크스페이스가 지정되지 않아 프로젝트를 지정하지 않은 새 스레드는 대화만 모드로 시작합니다.": ["The default workspace is unset, so new threads without a project start in chat-only mode.", "既定のワークスペースが未設定のため、プロジェクト未指定の新しいスレッドは「チャットのみ」で開始されます。", "未设置默认工作区，因此未指定项目的新会话会以仅聊天模式启动。", "未設定預設工作區，因此未指定專案的新會話會以僅聊天模式啟動。"],
   "기본 워크스페이스를 사용할 수 없어 프로젝트를 지정하지 않은 새 스레드는 대화만 모드로 시작합니다. 폴더를 다시 선택하세요.": ["The default workspace is unavailable. New threads without a project start in chat-only mode. Choose the folder again.", "既定のワークスペースを利用できないため、プロジェクト未指定の新しいスレッドは「チャットのみ」で開始されます。フォルダーを選び直してください。", "默认工作区不可用。未指定项目的新会话会以仅聊天模式启动。请重新选择文件夹。", "預設工作區無法使用。未指定專案的新會話會以僅聊天模式啟動。請重新選擇資料夾。"],
