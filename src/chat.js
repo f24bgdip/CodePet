@@ -16,6 +16,7 @@ window.chatApi.onMaximizedState?.((isMaximized) => {
 
 // --- 상태 적용 ---
 function applyFullState(full) {
+  if (full.workspaceNotice) flashNotice(full.workspaceNotice, true);
   if (Object.hasOwn(full, "providersLoading")) providersLoading = full.providersLoading;
   if (full.appearance) applyAppearance(full.appearance);
   applyUsageWarningThreshold(full.usageWarningThreshold);

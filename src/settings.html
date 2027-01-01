@@ -303,6 +303,19 @@
                 </div>
               </div>
 
+              <div class="settings-row">
+                <div class="row-copy">
+                  <strong>기본 워크스페이스</strong>
+                  <small>이 PC에서 프로젝트를 지정하지 않고 새 스레드를 시작할 때 사용할 폴더입니다.</small>
+                  <small id="default-workspace-path" class="default-workspace-path"></small>
+                </div>
+                <div class="row-control">
+                  <button class="button button-compact" id="choose-default-workspace" type="button">폴더 선택</button>
+                  <button class="button button-compact" id="clear-default-workspace" type="button" hidden>해제</button>
+                </div>
+              </div>
+              <div class="workspace-default-banner" id="workspace-default-banner" role="status"></div>
+
               <label class="settings-row switch-row" for="default-tool-auto-approve">
                 <span>
                   <strong>도구 자동 승인</strong>
@@ -323,6 +336,18 @@
                     <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-workspace-mode="worktree">Worktree</button>
                   </div>
                 </div>
+              </div>
+              <div class="settings-row settings-row-stack workspace-default-preview">
+                <table>
+                  <caption>새 스레드 시작 미리보기</caption>
+                  <thead>
+                    <tr><th scope="col">시작 방식</th><th scope="col">작업 폴더</th><th scope="col">시작 권한</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><th scope="row">프로젝트 지정</th><td id="preview-project-folder"></td><td id="preview-project-permission"></td></tr>
+                    <tr><th scope="row">프로젝트 미지정</th><td id="preview-default-folder"></td><td id="preview-default-permission"></td></tr>
+                  </tbody>
+                </table>
               </div>
             </div>
           </fieldset>

@@ -1,5 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
 const { registerPreferencesIpc } = require("../src/main/preferences-ipc");
 const { characterNames } = require("../src/chat-artwork");
 
@@ -16,6 +19,20 @@ function settingsHandler(saved, extras = {}) {
   });
   return handler;
 }
+
+test("settings save validates, persists and clears the default workspace independently of permissions", async (t) => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "codepet-default-workspace-"));
+  t.after(() => fs.rmdir(folder));
+  const saved = { defaultPermissionMode: "workspace-write" };
+  const handler = settingsHandler(saved, { uiText: text => text });
+  assert.equal((await handler(null, { defaultWorkspacePath: folder })).ok, true);
+  assert.equal(saved.defaultWorkspacePath, await fs.realpath(folder));
+  assert.equal((await handler(null, { defaultWorkspacePath: path.join(folder, "missing") })).ok, false);
+  assert.equal(saved.defaultWorkspacePath, await fs.realpath(folder));
+  assert.equal((await handler(null, { defaultWorkspacePath: null })).ok, true);
+  assert.equal(saved.defaultWorkspacePath, null);
+  assert.equal(saved.defaultPermissionMode, "workspace-write");
+});
 
 test("settings save accepts multiple visible signed-in main CLIs and legacy single values", async () => {
   const saved = { chatMainAgent: "claude", chatMainAgents: ["claude"] };

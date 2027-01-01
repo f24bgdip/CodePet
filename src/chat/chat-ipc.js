@@ -815,7 +815,7 @@ function createChatFeature(options) {
       refreshProvidersInBackground, broadcast, sessionsPayload, getActiveSessionId, setActiveSessionId,
       getRoom, refreshRoomAgents, sessionState, requireSession, activeWorkspace, checkFastMode,
       prepareRoomSettings, requireWritableStore, requireStableWorkspace, isEmptyThread, requireEmptyThread,
-      updateThreadWorkspace, generalSettings, requireProject, useProjectWorktree, setInitialProjectWorkspace,
+      updateThreadWorkspace, generalSettings, requireProject, useProjectWorktree, setInitialProjectWorkspace, setInitialIndependentWorkspace,
       requireIndependentWorkspace, requireStableProject, chooseWorkspaceFolder, wrap, requireLocalLinkWindow,
       closeWorkspaceTools, register,
     });
@@ -823,7 +823,7 @@ function createChatFeature(options) {
       services, publicMeta, dialog, workspaceJobs, legacyGeneratedImages, createThread, rooms,
       pendingAttachments, ensureStore, refreshProvidersInBackground, sessionsPayload, getActiveSessionId,
       setActiveSessionId, clearAttention, refreshRoomAgents, sessionState, requireSession,
-      prepareRoomSettings, requireStableWorkspace, wrap, closeWorkspaceTools, register,
+      prepareRoomSettings, requireStableWorkspace, setInitialIndependentWorkspace, wrap, closeWorkspaceTools, register,
     });
     registerTurnsIpc({
       services, pendingFor, sessionSkills, getRoom, requireSession, requireWritableStore,
@@ -909,7 +909,7 @@ function createChatFeature(options) {
     createThread, participantProviders, ensureStore, ensureCapabilityService, providerRecords,
     sessionDiagnostics, refreshProvidersInBackground, refreshVisibleQuotas, getUsageWarningThreshold,
     sessionsPayload, getActiveSessionId, setActiveSessionId, indexCodexRoom, pendingFor, getRoom,
-    refreshRoomAgents,
+    refreshRoomAgents, setInitialIndependentWorkspace: (...args) => setInitialIndependentWorkspace(...args),
   });
 
   const {
@@ -926,7 +926,7 @@ function createChatFeature(options) {
 
   const {
     requireWritableStore, requireStableWorkspace, isEmptyThread, requireEmptyThread, updateThreadWorkspace,
-    generalSettings, requireProject, useProjectWorktree, setInitialProjectWorkspace,
+    generalSettings, requireProject, useProjectWorktree, setInitialProjectWorkspace, setInitialIndependentWorkspace,
     requireIndependentWorkspace, requireStableProject, chooseWorkspaceFolder,
   } = createChatProjectWorkspace({
     services, publicMeta, options, dialog, workspaceJobs, rooms, ensureStore, sessionsPayload,

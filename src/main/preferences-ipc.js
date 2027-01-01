@@ -5,19 +5,37 @@ const { updateChatPetKeys } = require("../chat/chat-pets");
 const { updateDefaultIdentities } = require("../chat/chat-agent-identity");
 const { isCharacter } = require("../chat-artwork");
 const { embeddingSettings } = require("../chat/chat-memory-embeddings");
+const { resolveWorkspaceDirectory } = require("../workspace-directory");
 
 function registerPreferencesIpc({
-  desktop, app, ipcMain, setLocale, resolvePreferredLocales, uiText, getInstalledFonts,
+  desktop, app, ipcMain, dialog, BrowserWindow, setLocale, resolvePreferredLocales, uiText, getInstalledFonts,
   ACTIVITY_BUBBLE_MODES, readSettings, writeSettings, setActivityBubbleMode, listAvailablePets, applyPet,
   chatFeature, isAutoLaunchEnabled, setAutoLaunchEnabled, autoLaunchError, refreshTrayMenu,
   hidePetWindowToTray, showPetWindowFromTray, checkForAutomaticUpdate, applyUiLocaleChange,
   sendAppearanceToWindows, normalizeAutoDelegate, getSettingsData,
 }) {
+  ipcMain.handle("settings:choose-default-workspace", async (event) => {
+    const defaultPath = resolveWorkspaceDirectory(readSettings().defaultWorkspacePath);
+    const options = { title: uiText("기본 워크스페이스 선택"), properties: ["openDirectory"] };
+    if (defaultPath) options.defaultPath = defaultPath;
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const result = owner && !owner.isDestroyed()
+      ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : result.filePaths[0] || null;
+  });
+
   ipcMain.handle("settings:save", async (_event, input) => {
     const next = input && typeof input === "object" ? input : {};
     const patch = {};
 
     const previousSettings = readSettings();
+    if (Object.hasOwn(next, "defaultWorkspacePath")) {
+      const workspace = resolveWorkspaceDirectory(next.defaultWorkspacePath);
+      if (next.defaultWorkspacePath !== null && !workspace) {
+        return { ok: false, error: uiText("선택한 폴더를 확인할 수 없습니다.") };
+      }
+      patch.defaultWorkspacePath = workspace;
+    }
     if (Object.hasOwn(next, "memoryEmbeddings")) {
       patch.memoryEmbeddings = embeddingSettings(next.memoryEmbeddings);
       if (patch.memoryEmbeddings.mode !== next.memoryEmbeddings?.mode) {

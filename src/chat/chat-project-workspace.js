@@ -2,6 +2,7 @@ const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const { worktreeAvailability, createThreadWorktree, removeThreadWorktree } = require("./chat-worktrees");
 const { normalizeGeneralSettings } = require("../appearance-settings");
+const { isDefaultWorkspaceAvailable } = require("../workspace-directory");
 
 function createChatProjectWorkspace({
   services, publicMeta, options, dialog, workspaceJobs, rooms, ensureStore, sessionsPayload,
@@ -69,6 +70,16 @@ function createChatProjectWorkspace({
       if (!services.store.readMeta(sessionId)?.worktree) await removeThreadWorktree(services.store.root, sessionId, worktree);
       throw error;
     }
+  }
+
+  function setInitialIndependentWorkspace(sessionId, context) {
+    if (context) return;
+    const { defaultWorkspacePath, defaultPermissionMode } = generalSettings();
+    if (!defaultWorkspacePath || defaultPermissionMode === "chat") return;
+    if (!isDefaultWorkspaceAvailable(defaultWorkspacePath)) {
+      return uiText("기본 워크스페이스를 사용할 수 없어 대화만 모드로 시작했습니다. 설정에서 폴더를 다시 선택하세요.");
+    }
+    updateThreadWorkspace(sessionId, { workspace: defaultWorkspacePath, permissionMode: defaultPermissionMode }, context);
   }
 
   async function setInitialProjectWorkspace(sessionId, projectId, context) {
@@ -142,7 +153,7 @@ function createChatProjectWorkspace({
 
   return {
     requireWritableStore, requireStableWorkspace, isEmptyThread, requireEmptyThread, updateThreadWorkspace,
-    generalSettings, requireProject, useProjectWorktree, setInitialProjectWorkspace,
+    generalSettings, requireProject, useProjectWorktree, setInitialProjectWorkspace, setInitialIndependentWorkspace,
     requireIndependentWorkspace, requireStableProject, chooseWorkspaceFolder,
   };
 }

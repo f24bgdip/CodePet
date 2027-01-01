@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("settingsApi", {
   locale: resolvedLocale,
   get: () => ipcRenderer.invoke(CHANNELS.GET),
   save: (value) => ipcRenderer.invoke(CHANNELS.SAVE, value),
+  chooseDefaultWorkspace: () => ipcRenderer.invoke("settings:choose-default-workspace"),
   localModel: (input) => ipcRenderer.invoke("settings:local-model", input),
   copilotLogin: () => ipcRenderer.invoke(CHANNELS.COPILOT_LOGIN),
   fonts: () => ipcRenderer.invoke(CHANNELS.FONTS),

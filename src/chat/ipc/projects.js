@@ -7,7 +7,7 @@ function registerProjectsIpc({
   refreshProvidersInBackground, broadcast, sessionsPayload, getActiveSessionId, setActiveSessionId, getRoom,
   refreshRoomAgents, sessionState, requireSession, activeWorkspace, checkFastMode, prepareRoomSettings,
   requireWritableStore, requireStableWorkspace, isEmptyThread, requireEmptyThread, updateThreadWorkspace,
-  generalSettings, requireProject, useProjectWorktree, setInitialProjectWorkspace,
+  generalSettings, requireProject, useProjectWorktree, setInitialProjectWorkspace, setInitialIndependentWorkspace,
   requireIndependentWorkspace, requireStableProject, chooseWorkspaceFolder, wrap, requireLocalLinkWindow,
   closeWorkspaceTools, register,
 }) {
@@ -22,12 +22,14 @@ function registerProjectsIpc({
       const meta = createThread({ projectId: targetProject }, { local: !context });
       if (folderId != null && targetProject != null) services.store.setSessionFolder(meta.id, folderId);
       const initial = targetProject ? await setInitialProjectWorkspace(meta.id, targetProject, context) : null;
+      const workspaceNotice = !targetProject ? setInitialIndependentWorkspace(meta.id, context) : undefined;
       setActiveSessionId(meta.id, context);
       if (context) await prepareRoomSettings(meta.id);
       else refreshProvidersInBackground();
       return {
         ...sessionsPayload(context), providersLoading: !context && Boolean(services.providerRefresh), session: sessionState(meta.id, context),
         worktreeNotice: initial?.worktreeNotice,
+        ...(workspaceNotice ? { workspaceNotice } : {}),
       };
     })
   );

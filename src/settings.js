@@ -19,6 +19,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     defaultPermissionMode: "chat",
     defaultToolAutoApprove: false,
     defaultWorkspaceMode: "local",
+    defaultWorkspacePath: null,
   };
   const busyMessageModeDraft = new Map();
   let saveDebounceTimer = null;
@@ -197,6 +198,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#default-permission-mode").value = generalDraft.defaultPermissionMode;
     $("#default-tool-auto-approve").checked = generalDraft.defaultToolAutoApprove === true;
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
+    renderWorkspaceDefaults();
     // Pet panel
     replaceOptions(
       $("#pet"),
@@ -330,6 +332,44 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       : uiText("로그인하면 CodePet을 자동으로 시작합니다");
   }
 
+  function renderWorkspaceDefaults() {
+    const banner = $("#workspace-default-banner");
+    if (!banner) return;
+    const path = generalDraft.defaultWorkspacePath;
+    const mode = generalDraft.defaultPermissionMode;
+    const available = Boolean(path && state?.defaultWorkspaceAvailable);
+    const useDefault = mode !== "chat" && available;
+    const select = $("#default-permission-mode");
+    const chatLabel = select.options[0].textContent;
+    const permissionLabel = select.selectedOptions[0]?.textContent || chatLabel;
+    const clear = $("#clear-default-workspace");
+    const choose = $("#choose-default-workspace");
+    $("#default-workspace-path").textContent = path || uiText("지정 안 함");
+    if (!path && clear === root.activeElement) choose.focus();
+    clear.hidden = !path;
+    choose.textContent = path ? available ? uiText("변경") : uiText("다시 선택") : uiText("폴더 선택");
+    $("#default-tool-auto-approve").disabled = mode !== "workspace-write";
+    $("#preview-project-folder").textContent = generalDraft.defaultWorkspaceMode === "worktree"
+      ? uiText("프로젝트 폴더 (Git 프로젝트는 Worktree)") : uiText("프로젝트 폴더");
+    $("#preview-project-permission").textContent = permissionLabel;
+    $("#preview-default-folder").textContent = useDefault ? path : uiText("없음");
+    $("#preview-default-permission").textContent = useDefault ? permissionLabel : chatLabel;
+
+    if (mode === "chat") {
+      banner.dataset.status = "info";
+      banner.textContent = uiText("대화만 모드에서는 기본 워크스페이스를 사용하지 않습니다.");
+    } else if (!path) {
+      banner.dataset.status = "unset";
+      banner.textContent = uiText("기본 워크스페이스가 지정되지 않아 프로젝트를 지정하지 않은 새 스레드는 대화만 모드로 시작합니다.");
+    } else if (!available) {
+      banner.dataset.status = "unavailable";
+      banner.textContent = uiText("기본 워크스페이스를 사용할 수 없어 프로젝트를 지정하지 않은 새 스레드는 대화만 모드로 시작합니다. 폴더를 다시 선택하세요.");
+    } else {
+      banner.dataset.status = "info";
+      banner.textContent = uiText("프로젝트를 지정하지 않은 새 스레드는 기본 워크스페이스에 선택한 권한을 적용합니다.");
+    }
+  }
+
   function syncBatchControls(batch, { revert = false } = {}) {
     if (!state || !batch) return;
     if (Object.hasOwn(batch, "taskbarHideUnavailable") || Object.hasOwn(batch, "taskbarHideIcon")) {
@@ -374,6 +414,10 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       generalDraft.defaultWorkspaceMode = committedGeneral.defaultWorkspaceMode;
       setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
     }
+    if (Object.hasOwn(batch, "defaultWorkspacePath") && !hasPendingKey("defaultWorkspacePath")) {
+      generalDraft.defaultWorkspacePath = committedGeneral.defaultWorkspacePath;
+    }
+    renderWorkspaceDefaults();
     if (Object.hasOwn(batch, "busyMessageMode")) {
       generalDraft.busyMessageMode = { ...(generalDraft.busyMessageMode || {}), ...(committedGeneral.busyMessageMode || {}) };
       for (const [providerId, submittedMode] of Object.entries(batch.busyMessageMode || {})) {
@@ -512,7 +556,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     $("#add-team-member")?.addEventListener("click", agentsController.addMember);
     $("#default-tool-auto-approve")?.addEventListener("change", async (event) => {
       const toggle = event.currentTarget;
-      if (toggle.checked && !(await globalThis.codepetDialog.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 모든 프로젝트의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다."),
+      if (toggle.checked && !(await globalThis.codepetDialog.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 스레드의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다."),
         { confirmLabel: uiText("켜기") }))) {
         toggle.checked = false;
         return;
@@ -522,7 +566,24 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     });
     $("#default-permission-mode")?.addEventListener("change", () => {
       generalDraft.defaultPermissionMode = $("#default-permission-mode").value;
+      renderWorkspaceDefaults();
       void queueSettingsSave({ defaultPermissionMode: generalDraft.defaultPermissionMode });
+    });
+    $("#choose-default-workspace")?.addEventListener("click", async () => {
+      const button = $("#choose-default-workspace");
+      button.disabled = true;
+      try {
+        const path = await api.chooseDefaultWorkspace();
+        if (path) await queueSettingsSave({ defaultWorkspacePath: path });
+      } catch (error) {
+        showError(error.message || String(error));
+      } finally {
+        button.disabled = false;
+        button.focus();
+      }
+    });
+    $("#clear-default-workspace")?.addEventListener("click", () => {
+      void queueSettingsSave({ defaultWorkspacePath: null });
     });
 
     for (const button of $$("[data-send-key]")) {
@@ -537,6 +598,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       button.addEventListener("click", () => {
         generalDraft.defaultWorkspaceMode = button.dataset.workspaceMode;
         setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
+        renderWorkspaceDefaults();
         void queueSettingsSave({ defaultWorkspaceMode: generalDraft.defaultWorkspaceMode });
       });
     }

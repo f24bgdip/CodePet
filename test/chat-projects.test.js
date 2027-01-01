@@ -144,6 +144,47 @@ test("new threads use live permission and Worktree defaults when a Git project i
   assert.equal(older.session.meta.permissionMode, "workspace-write");
 });
 
+test("new independent desktop threads use the default folder and fall back to chat if it disappears", async (t) => {
+  const { workspace, storeRoot } = fixture(t);
+  const defaultFolder = path.join(path.dirname(workspace), "default-workspace");
+  fs.mkdirSync(defaultFolder);
+  const defaultWorkspacePath = await fs.promises.realpath(defaultFolder);
+  const settings = { defaultWorkspacePath, defaultPermissionMode: "workspace-write", defaultWorkspaceMode: "worktree" };
+  const invoke = projectIpc(t, storeRoot, { async showOpenDialog() { return { filePaths: [workspace] }; } }, () => settings);
+  const first = await invoke("state");
+  assert.equal(first.session.meta.workspace, defaultWorkspacePath);
+  assert.equal(first.session.meta.permissionMode, "workspace-write");
+  const replacement = await invoke("sessions:delete", { sessionId: first.activeSessionId });
+  assert.notEqual(replacement.activeSessionId, first.activeSessionId);
+  assert.equal(replacement.session.meta.workspace, defaultWorkspacePath);
+  assert.equal(replacement.session.meta.permissionMode, "workspace-write");
+  const { project } = await invoke("projects:create");
+  const inside = await invoke("sessions:create", { projectId: project.id });
+  assert.equal(inside.session.meta.workspace, workspace);
+  const independent = await invoke("sessions:create");
+  assert.equal(independent.session.meta.projectId, null);
+  assert.equal(independent.session.meta.workspace, defaultWorkspacePath);
+  assert.equal(independent.session.meta.permissionMode, "workspace-write");
+  assert.equal(independent.session.meta.worktree, undefined);
+  assert.equal(independent.workspaceNotice, undefined);
+
+  settings.defaultPermissionMode = "chat";
+  const chatOnly = await invoke("sessions:create");
+  assert.equal(chatOnly.session.meta.workspace, null);
+  assert.equal(chatOnly.session.meta.permissionMode, "chat");
+
+  settings.defaultPermissionMode = "workspace-read";
+  const readable = await invoke("sessions:create");
+  assert.equal(readable.session.meta.workspace, defaultWorkspacePath);
+  assert.equal(readable.session.meta.permissionMode, "workspace-read");
+
+  fs.rmdirSync(defaultWorkspacePath);
+  const unavailable = await invoke("sessions:create");
+  assert.equal(unavailable.session.meta.workspace, null);
+  assert.equal(unavailable.session.meta.permissionMode, "chat");
+  assert.match(unavailable.workspaceNotice, /기본 워크스페이스/);
+});
+
 test("legacy workspaces migrate once by normalized path and survive index rebuild", (t) => {
   const { workspace, storeRoot } = fixture(t);
   let store = new ChatStore({ root: storeRoot }).init();

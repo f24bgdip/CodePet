@@ -8,7 +8,7 @@ function registerSessionsIpc({
   services, publicMeta, dialog, workspaceJobs, legacyGeneratedImages, createThread, rooms,
   pendingAttachments, ensureStore, refreshProvidersInBackground, sessionsPayload, getActiveSessionId,
   setActiveSessionId, clearAttention, refreshRoomAgents, sessionState, requireSession, prepareRoomSettings,
-  requireStableWorkspace, wrap, closeWorkspaceTools, register,
+  requireStableWorkspace, setInitialIndependentWorkspace, wrap, closeWorkspaceTools, register,
 }) {
   register(
     "chat:sessions:select",
@@ -79,11 +79,16 @@ function registerSessionsIpc({
       }
       await services.traceStore?.discard(sessionId).catch(() => {});
       let nextId = getActiveSessionId(context);
+      let workspaceNotice;
       if (!nextId && !services.store.readOnly) {
         nextId = createThread({}, { local: !context }).id;
+        workspaceNotice = setInitialIndependentWorkspace(nextId, context);
       }
       if (nextId) setActiveSessionId(nextId, context);
-      return { ...sessionsPayload(context), session: nextId ? sessionState(nextId, context) : null, worktreeNotice };
+      return {
+        ...sessionsPayload(context), session: nextId ? sessionState(nextId, context) : null, worktreeNotice,
+        ...(workspaceNotice ? { workspaceNotice } : {}),
+      };
     })
   );
 

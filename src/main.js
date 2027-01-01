@@ -6,6 +6,7 @@ registerDesktopRemoteScheme(protocol);
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { isDefaultWorkspaceAvailable } = require("./workspace-directory");
 const crypto = require("node:crypto");
 const { prepareX11Relaunch } = require("./linux-window-backend");
 const { listPetAssets, migrateArtworkSettings } = require("./pet-assets");
@@ -630,7 +631,7 @@ function registerIpcHandlers() {
     readSettings, writeSettings, chatFeature,
   });
   registerPreferencesIpc({
-    desktop, app, ipcMain, setLocale, resolvePreferredLocales, uiText, getInstalledFonts,
+    desktop, app, ipcMain, dialog, BrowserWindow, setLocale, resolvePreferredLocales, uiText, getInstalledFonts,
     ACTIVITY_BUBBLE_MODES, readSettings, writeSettings, setActivityBubbleMode, listAvailablePets, applyPet,
     chatFeature, isAutoLaunchEnabled, setAutoLaunchEnabled, autoLaunchError, refreshTrayMenu,
     hidePetWindowToTray, showPetWindowFromTray, checkForAutomaticUpdate, applyUiLocaleChange,
@@ -869,6 +870,7 @@ async function getSettingsData({ forceUsage = false } = {}) {
   return {
     appearance: getAppearancePayload(),
     general: normalizeGeneralSettings(settings),
+    defaultWorkspaceAvailable: isDefaultWorkspaceAvailable(settings.defaultWorkspacePath),
     taskbarWidget: process.platform === "win32" && !nativePetUi ? taskbarPreferences(settings) : null,
     pets: pets.map((pet) => ({ key: pet.key, label: pet.label })),
     petKey: resolveSelectedPet()?.key || "",

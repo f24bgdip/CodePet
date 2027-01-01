@@ -97,6 +97,7 @@ test("theme and general settings normalize safely with defaults", () => {
     defaultPermissionMode: "workspace-write",
     defaultToolAutoApprove: true,
     defaultWorkspaceMode: "worktree",
+    defaultWorkspacePath: null,
   });
   assert.equal(normalizeGeneralSettings({ uiLanguage: "fr" }).uiLanguage, "system");
   assert.equal(normalizeGeneralSettings({ uiLanguage: "zh-Hant" }).uiLanguage, "zh-Hant");

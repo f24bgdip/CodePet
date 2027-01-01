@@ -11,7 +11,7 @@ function createChatState({
   createThread, participantProviders, ensureStore, ensureCapabilityService, providerRecords,
   sessionDiagnostics, refreshProvidersInBackground, refreshVisibleQuotas, getUsageWarningThreshold,
   sessionsPayload, getActiveSessionId, setActiveSessionId, indexCodexRoom, pendingFor, getRoom,
-  refreshRoomAgents,
+  refreshRoomAgents, setInitialIndependentWorkspace,
 }) {
   function sessionState(sessionId, context) {
     const room = getRoom(sessionId);
@@ -129,8 +129,10 @@ function createChatState({
     refreshVisibleQuotas();
     const records = providerRecords();
 
+    let workspaceNotice;
     if (services.store && !services.store.readOnly && services.store.listSessions().length === 0) {
-      createThread({}, { local: !context });
+      const meta = createThread({}, { local: !context });
+      workspaceNotice = setInitialIndependentWorkspace(meta.id, context);
     }
     const activeSessionId = getActiveSessionId(context);
     if (context && !context.activeSessionId) setActiveSessionId(activeSessionId, context);
@@ -151,6 +153,7 @@ function createChatState({
       ...sessionsPayload(context),
       activeSessionId,
       session: activeSessionId ? sessionState(activeSessionId, context) : null,
+      ...(workspaceNotice ? { workspaceNotice } : {}),
     };
   }
 

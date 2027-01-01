@@ -402,6 +402,7 @@
     defaultPermissionMode: "chat",
     defaultToolAutoApprove: false,
     defaultWorkspaceMode: "local",
+    defaultWorkspacePath: null,
   });
 
   const MANAGED_CSS_VARS = Object.freeze([
@@ -534,6 +535,8 @@
       defaultPermissionMode: normalizePermissionMode(source.defaultPermissionMode),
       defaultToolAutoApprove: source.defaultToolAutoApprove === true,
       defaultWorkspaceMode: normalizeWorkspaceMode(source.defaultWorkspaceMode),
+      defaultWorkspacePath: typeof source.defaultWorkspacePath === "string" && source.defaultWorkspacePath
+        ? source.defaultWorkspacePath : null,
     };
   }
 
