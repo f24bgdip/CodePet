@@ -32,7 +32,7 @@ const { ChatTraceStore } = require("./chat-traces");
 const { reverseEvents } = require("./chat-history");
 const { readInlineText } = require("./chat-attachments");
 const { createChatWindow } = require("./chat-window");
-const { remainingQuotaPercent, limitingQuotaSummary } = require("../usage-monitor");
+const { limitingQuotaSummary } = require("../usage-monitor");
 const { createLocalLinkActions } = require("./chat-local-links");
 const { discoverSkills, skillPromptLines } = require("./chat-skills");
 
@@ -170,7 +170,7 @@ function createChatFeature(options) {
   const activeInvocations = new Set();
   let usageMiniKey = "[]";
   const activeQuotaAccounts = new Map();
-  const activeQuotaBalances = new Map();
+  const activeQuotaGauges = new Map();
   const savedQuota = new Map();
   const diagnosticProbes = new Map();
 
@@ -358,12 +358,12 @@ function createChatFeature(options) {
 
   function updateUsageMini(snapshot) {
     activeQuotaAccounts.clear();
-    activeQuotaBalances.clear();
+    activeQuotaGauges.clear();
     connectedQuotaRows = snapshot.providers.filter(row =>
       row.connected === true || (row.connected == null && row.gauges?.length)
     ).map(({ id, label, gauges, stale, accountKey }) => {
       if (accountKey) activeQuotaAccounts.set(id, accountKey);
-      if (!stale) activeQuotaBalances.set(id, remainingQuotaPercent(gauges, { includeOptional: true }));
+      if (!stale) activeQuotaGauges.set(id, gauges);
       const summary = limitingQuotaSummary(gauges);
       return { id, label: id === "agy" ? "Antigravity" : label, remaining: summary.remaining, stale: Boolean(stale),
         window: summary.window, windows: summary.windows, warningThreshold: getUsageWarningThreshold() };
@@ -894,7 +894,7 @@ function createChatFeature(options) {
     excludedClis, buildRoomAgents, getRoom, refreshRoomAgents, refreshAgents,
   } = createChatRoomManager({
     services, publicAttachment, options, retrievals, activeInvocations, activeQuotaAccounts,
-    activeQuotaBalances, savedQuota, quotaAccount, prepareSavedQuotas, accountService, participantRecord,
+    activeQuotaGauges, savedQuota, quotaAccount, prepareSavedQuotas, accountService, participantRecord,
     roomMeta, participantProviders, rooms, activity, ensureStore, prepareMemory, readProjectMemory,
     memoryScopeMatches, recordProjectMemoryUse, writeProjectMemory, ensureCapabilityService,
     sessionDiagnostics, broadcast, refreshVisibleQuotas, sessionsPayload, getActiveSessionId,

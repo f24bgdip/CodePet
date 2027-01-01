@@ -248,3 +248,16 @@ test("Claude 사용량 cache는 계정 자격 증명별로 분리한다", async 
   await fetchClaudeUsage({ home });
   assert.equal(calls, 2);
 });
+
+test("AGY delegation uses the selected model's quota group", () => {
+  const { delegationQuota } = require("../src/usage-monitor");
+  const { parseAgyUsageJson } = require("../src/provider-usage");
+  const gauges = parseAgyUsageJson(JSON.stringify({ groups: [
+    { name: "Gemini", buckets: [{ window: "weekly", remaining_percent: 77 }] },
+    { name: "Claude and GPT models", buckets: [{ window: "weekly", remaining_percent: 10 }] },
+  ] }));
+  assert.equal(delegationQuota("agy", "gemini-helium", gauges), 77);
+  assert.equal(delegationQuota("agy", "claude-opus-4", gauges), 10);
+  assert.equal(delegationQuota("agy", "gpt-5", gauges), 10);
+  assert.equal(delegationQuota("agy", "gemini-helium", gauges.filter(g => g.optional)), null);
+});

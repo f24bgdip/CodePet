@@ -3,7 +3,7 @@ const { CodexChatAccounts } = require("./codex-chat-accounts");
 const { SavedChatAccounts } = require("./saved-chat-accounts");
 const { AgyChatAccounts } = require("./agy-chat-accounts");
 const { localModelRecord } = require("./local-models");
-const { remainingQuotaPercent } = require("../usage-monitor");
+
 
 function createChatParticipants({
   services, options, activeQuotaAccounts, savedQuota, rooms, ensureCapabilityService, providerRecords,
@@ -42,12 +42,12 @@ function createChatParticipants({
       }
       if (slots <= 0 || (previous && now - previous.started < 60_000)) continue;
       slots--;
-      const entry = { started: now, remaining: previous?.remaining ?? null, updated: previous?.updated || 0 };
+      const entry = { started: now, gauges: previous?.gauges ?? null, updated: previous?.updated || 0 };
       savedQuota.set(key, entry);
       entry.pending = Promise.resolve().then(() => options.loadAccountQuota(provider, profile)).then((gauges) => {
-        entry.remaining = remainingQuotaPercent(gauges || [], { includeOptional: true });
+        entry.gauges = gauges;
         entry.updated = Date.now();
-      }).catch(() => { entry.remaining = null; }).finally(() => {
+      }).catch(() => { entry.gauges = null; }).finally(() => {
         entry.pending = null;
         for (const room of rooms.values()) room.quotaChanged();
       });

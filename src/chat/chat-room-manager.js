@@ -1,4 +1,5 @@
 const { t: uiText } = require("../ui-i18n");
+const { delegationQuota } = require("../usage-monitor");
 const os = require("node:os");
 const path = require("node:path");
 const { toPublicProviders } = require("../providers/provider-capabilities");
@@ -10,7 +11,7 @@ const { DEFAULT_MAX_MESSAGES } = require("./chat-prompt");
 
 function createChatRoomManager({
   services, publicAttachment, options, retrievals, activeInvocations, activeQuotaAccounts,
-  activeQuotaBalances, savedQuota, quotaAccount, prepareSavedQuotas, accountService, participantRecord,
+  activeQuotaGauges, savedQuota, quotaAccount, prepareSavedQuotas, accountService, participantRecord,
   roomMeta, participantProviders, rooms, activity, ensureStore, prepareMemory, readProjectMemory,
   memoryScopeMatches, recordProjectMemoryUse, writeProjectMemory, ensureCapabilityService,
   sessionDiagnostics, broadcast, refreshVisibleQuotas, sessionsPayload, getActiveSessionId, activeAccountKey,
@@ -102,9 +103,9 @@ const TURN_SETTLE_MS = 300;
         const { provider, profile, key } = quotaAccount(sessionId, agent);
         if (profile && profile !== activeQuotaAccounts.get(provider)) {
           const entry = savedQuota.get(key);
-          return entry && Date.now() - entry.updated < 90_000 ? entry.remaining : null;
+          return entry && Date.now() - entry.updated < 90_000 ? delegationQuota(provider, agent.model, entry.gauges) : null;
         }
-        return activeQuotaBalances.get(provider) ?? null;
+        return delegationQuota(provider, agent.model, activeQuotaGauges.get(provider));
       },
       prepareAgent: async (payload) => {
         const latestMeta = services.store?.readMeta(sessionId);

@@ -51,6 +51,14 @@ function limitingQuotaSummary(gauges, { includeOptional = false } = {}) {
   return { remaining, window: tiedWindows.join("·"), windows };
 }
 
+function delegationQuota(provider, model, gauges) {
+  if (provider === "agy") {
+    const optional = /\b(?:claude|(?:chat)?gpt|opus|sonnet|haiku)\b/i.test(model || "");
+    return remainingQuotaPercent(gauges?.filter(gauge => Boolean(gauge?.optional) === optional), { includeOptional: true });
+  }
+  return remainingQuotaPercent(gauges, { includeOptional: true });
+}
+
 function remainingQuotaPercent(gauges, { includeOptional = false } = {}) {
   return limitingQuotaSummary(gauges, { includeOptional }).remaining;
 }
@@ -149,4 +157,4 @@ function avoidWindows(bounds, obstacles, area) {
   return base;
 }
 
-module.exports = { UsageMonitor, clampWindow, avoidWindows, remainingQuotaPercent, compactQuotaWindow, limitingQuotaSummary };
+module.exports = { delegationQuota, UsageMonitor, clampWindow, avoidWindows, remainingQuotaPercent, compactQuotaWindow, limitingQuotaSummary };
