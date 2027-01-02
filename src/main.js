@@ -4,6 +4,7 @@ const { registerDesktopRemoteScheme, createDesktopRemoteSession, createDesktopRe
 const { createDesktopPcView } = require("./remote/desktop-pcs");
 registerDesktopRemoteScheme(protocol);
 const fs = require("node:fs");
+const { readSettingsFile, updateSettingsFile } = require("./atomic-json");
 const os = require("node:os");
 const path = require("node:path");
 const { isDefaultWorkspaceAvailable } = require("./workspace-directory");
@@ -198,23 +199,23 @@ function getSettingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
 }
 
-function readSettings() {
+function readSettings(forWrite = false) {
   try {
-    const saved = JSON.parse(fs.readFileSync(getSettingsPath(), "utf8"));
-    return saved && typeof saved === "object" && !Array.isArray(saved) ? migrateArtworkSettings(saved) : {};
-  } catch {
+    return migrateArtworkSettings(readSettingsFile(getSettingsPath(), forWrite).settings);
+  } catch (error) {
+    if (forWrite) throw error;
     return {};
   }
 }
 
 function writeSettings(patch) {
-  const current = readSettings();
-  delete current.themeSource;
-  delete current.followMouse;
-  const next = { ...current, ...patch };
   try {
-    fs.writeFileSync(getSettingsPath(), JSON.stringify(next, null, 2));
-    return true;
+    return updateSettingsFile(getSettingsPath(), (saved) => {
+      const current = migrateArtworkSettings(saved);
+      delete current.themeSource;
+      delete current.followMouse;
+      return { ...current, ...patch };
+    }, { recoverCorrupt: true });
   } catch (error) {
     console.warn("[desktop-pet] Failed to save settings.", error.message);
     return false;
@@ -286,15 +287,16 @@ function createSpritePayload(pet) {
 
 // 메뉴에서 펫을 고르면 저장하고 renderer의 스프라이트를 즉시 교체합니다.
 function applyPet(petKey) {
-  writeSettings({ petKey });
+  if (!writeSettings({ petKey })) return false;
 
   const pet = resolveSelectedPet();
-  if (!pet) return;
+  if (!pet) return true;
   runtime.spriteRows = detectPetSpriteRows(pet) || DEFAULT_SPRITE_ROWS;
-  if (!desktop.petWindow || desktop.petWindow.isDestroyed()) return;
+  if (!desktop.petWindow || desktop.petWindow.isDestroyed()) return true;
 
   desktop.petWindow.webContents.send(IPC_CHANNELS.SET_SPRITE, createSpritePayload(pet));
   refreshTrayMenu();
+  return true;
 }
 
 // 말풍선 창 관련 설정입니다. 너비는 고정하고 높이는 내용에 맞춰 renderer가 보고합니다.
@@ -386,6 +388,8 @@ const chatFeature = createChatFeature({
     const settings = readSettings();
     return Array.isArray(settings.chatMainAgents) ? settings.chatMainAgents : settings.chatMainAgent ? [settings.chatMainAgent] : [];
   },
+  getAgentPresets: () => readSettings().chatAgentPresets || {},
+  getAdditionalAgents: () => readSettings().chatAdditionalAgents,
   getLocalModels: () => readSettings().localModels || [],
   getApiModelKey: (key, baseUrl) => readApiModelKey(key, undefined, baseUrl),
   getModelDefaults: () => readSettings().chatModelDefaults,
@@ -880,6 +884,8 @@ async function getSettingsData({ forceUsage = false } = {}) {
     chatTeamDefaults: legacyChatTeamDefaults(settings, chatPetProviders),
     chatMainAgents: Array.isArray(settings.chatMainAgents) ? settings.chatMainAgents : settings.chatMainAgent ? [settings.chatMainAgent] : [],
     chatMainAgent: settings.chatMainAgents?.[0] || settings.chatMainAgent || "",
+    chatAgentPresets: settings.chatAgentPresets || {},
+    chatAdditionalAgents: Array.isArray(settings.chatAdditionalAgents) ? settings.chatAdditionalAgents : [],
     chatModelDefaults: settings.chatModelDefaults || {},
     memoryEmbeddings: embeddingSettings(settings.memoryEmbeddings),
     chatAutoDelegate: normalizeAutoDelegate(settings.chatAutoDelegate),

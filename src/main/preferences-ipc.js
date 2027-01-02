@@ -3,6 +3,7 @@ const { normalizeFontFamily, normalizeFontSize, normalizeThemeSettings, normaliz
 const { PROVIDER_DEFS } = require("../providers/provider-capabilities");
 const { updateChatPetKeys } = require("../chat/chat-pets");
 const { updateDefaultIdentities } = require("../chat/chat-agent-identity");
+const { assertPresetMentions, PRESET_PROVIDERS, isPresetId } = require("../chat/chat-agent-presets");
 const { isCharacter } = require("../chat-artwork");
 const { embeddingSettings } = require("../chat/chat-memory-embeddings");
 const { resolveWorkspaceDirectory } = require("../workspace-directory");
@@ -28,7 +29,9 @@ function registerPreferencesIpc({
     const next = input && typeof input === "object" ? input : {};
     const patch = {};
 
-    const previousSettings = readSettings();
+    let previousSettings;
+    try { previousSettings = readSettings(true); }
+    catch { return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") }; }
     if (Object.hasOwn(next, "defaultWorkspacePath")) {
       const workspace = resolveWorkspaceDirectory(next.defaultWorkspacePath);
       if (next.defaultWorkspacePath !== null && !workspace) {
@@ -92,7 +95,7 @@ function registerPreferencesIpc({
       "sendKey",
       "busyMessageMode",
       "defaultPermissionMode",
-      "defaultToolAutoApprove",
+      "defaultToolApproval",
       "defaultWorkspaceMode",
     ];
     if (typeof normalizeGeneralSettings === "function" && generalKeys.some((key) => Object.hasOwn(next, key))) {
@@ -106,6 +109,10 @@ function registerPreferencesIpc({
         if (Object.hasOwn(next, key)) patch[key] = normalizedGeneral[key];
       }
     }
+    if (Object.hasOwn(patch, "defaultToolApproval")) {
+      // An older client may only read the boolean. Never express full access as automatic approval.
+      patch.defaultToolAutoApprove = patch.defaultToolApproval === "auto";
+    }
     if (Object.hasOwn(next, "bubbleBgColor")) {
       patch.bubbleBgColor = typeof next.bubbleBgColor === "string" ? next.bubbleBgColor.trim() : "";
     }
@@ -113,17 +120,38 @@ function registerPreferencesIpc({
       patch.bubbleTextColor = typeof next.bubbleTextColor === "string" ? next.bubbleTextColor.trim() : "";
     }
     if (next.chatPetKeys && typeof next.chatPetKeys === "object" && !Array.isArray(next.chatPetKeys)) {
-      patch.chatPetKeys = updateChatPetKeys(readSettings().chatPetKeys, next.chatPetKeys, listAvailablePets());
+      patch.chatPetKeys = updateChatPetKeys(previousSettings.chatPetKeys, next.chatPetKeys, listAvailablePets());
     }
     if (next.chatAgentDefaults && typeof next.chatAgentDefaults === "object" && !Array.isArray(next.chatAgentDefaults)) {
       try {
         patch.chatAgentDefaults = updateDefaultIdentities(
-          readSettings().chatAgentDefaults, next.chatAgentDefaults, PROVIDER_DEFS
+          previousSettings.chatAgentDefaults, next.chatAgentDefaults, PROVIDER_DEFS
         );
       } catch (error) {
         return { ok: false, error: error.message };
       }
     }
+    if (Object.hasOwn(next, "chatAgentPresets")) {
+      try {
+        patch.chatAgentPresets = chatFeature.validateAgentPresets(previousSettings.chatAgentPresets, next.chatAgentPresets,
+          patch.chatAgentDefaults || previousSettings.chatAgentDefaults);
+      } catch (error) {
+        return { ok: false, error: error.message };
+      }
+    }
+    if (patch.chatAgentDefaults) {
+      try {
+        assertPresetMentions(patch.chatAgentPresets || previousSettings.chatAgentPresets,
+          PROVIDER_DEFS, patch.chatAgentDefaults);
+      } catch (error) { return { ok: false, error: error.message }; }
+    }
+    const defaultIdentities = patch.chatAgentDefaults || previousSettings.chatAgentDefaults;
+    const defaultPresets = patch.chatAgentPresets || previousSettings.chatAgentPresets || {};
+    const knownChoice = id => PROVIDER_DEFS.some(def => def.id === id)
+      || (isPresetId(id) && Object.hasOwn(defaultPresets, id));
+    const availableChoice = id => isPresetId(id)
+      ? chatFeature.canSelectDefaultAgent(id, defaultIdentities, defaultPresets)
+      : chatFeature.canSelectMainAgent(id, defaultIdentities);
     if (Object.hasOwn(next, "chatMainAgents") || Object.hasOwn(next, "chatMainAgent")) {
       if (Object.hasOwn(next, "chatMainAgents") && !Array.isArray(next.chatMainAgents)) {
         return { ok: false, error: uiText("메인 참가자 설정을 확인해 주세요.") };
@@ -134,8 +162,7 @@ function registerPreferencesIpc({
       const requested = Array.isArray(next.chatMainAgents) ? next.chatMainAgents
         : typeof next.chatMainAgent === "string" && next.chatMainAgent ? [next.chatMainAgent] : [];
       const ids = [...new Set(requested.filter((id) => typeof id === "string" && id))];
-      if (ids.some((id) => !PROVIDER_DEFS.some((def) => def.id === id) ||
-          !chatFeature.canSelectMainAgent(id, patch.chatAgentDefaults || previousSettings.chatAgentDefaults))) {
+      if (ids.some((id) => !knownChoice(id) || !availableChoice(id))) {
         return { ok: false, error: uiText("로그인이 필요합니다.") };
       }
       patch.chatMainAgents = ids;
@@ -167,6 +194,10 @@ function registerPreferencesIpc({
           effort: cleanText(item.effort, 40) || "default",
           fastMode: item.fastMode === true,
           enabled: item.enabled !== false,
+          ...(item.includeInGroup === false ? { includeInGroup: false } : {}),
+          ...(isPresetId(item.presetId) && !item.profileKey && PRESET_PROVIDERS.includes(item.providerId) ? {
+            presetId: item.presetId, roleInstructions: typeof item.roleInstructions === "string" ? item.roleInstructions.replace(/\0/g, "").slice(0, 8000) : "",
+          } : {}),
         });
       }
       const mainMemberIds = [...new Set((Array.isArray(team.mainMemberIds) ? team.mainMemberIds
@@ -211,12 +242,29 @@ function registerPreferencesIpc({
         });
       }
     }
+    if (!patch.chatTeamDefaults && patch.chatAgentPresets && isPresetId(previousSettings.chatMainAgent)
+        && !Object.hasOwn(defaultPresets, previousSettings.chatMainAgent)) {
+      patch.chatMainAgent = "";
+      patch.chatMainAgents = [];
+    }
+    if (Object.hasOwn(next, "chatAdditionalAgents")) {
+      const ids = next.chatAdditionalAgents;
+      const previous = Array.isArray(previousSettings.chatAdditionalAgents) ? previousSettings.chatAdditionalAgents : [];
+      // Keep existing choices if a CLI logs out, but do not accept newly selected unavailable CLIs.
+      if (!Array.isArray(ids) || ids.some(id => !knownChoice(id) ||
+          (!previous.includes(id) && !availableChoice(id)))) {
+        return { ok: false, error: uiText("로그인이 필요합니다.") };
+      }
+      patch.chatAdditionalAgents = [...new Set(ids)];
+    } else if (patch.chatAgentPresets && Array.isArray(previousSettings.chatAdditionalAgents)) {
+      patch.chatAdditionalAgents = previousSettings.chatAdditionalAgents.filter(knownChoice);
+    }
     if (next.chatAutoDelegate && typeof next.chatAutoDelegate === "object" && !Array.isArray(next.chatAutoDelegate)) {
       patch.chatAutoDelegate = normalizeAutoDelegate(next.chatAutoDelegate);
     }
     if (next.chatModelDefaults && typeof next.chatModelDefaults === "object" && !Array.isArray(next.chatModelDefaults)) {
       try {
-        patch.chatModelDefaults = chatFeature.validateModelDefaults(readSettings().chatModelDefaults, next.chatModelDefaults);
+        patch.chatModelDefaults = chatFeature.validateModelDefaults(previousSettings.chatModelDefaults, next.chatModelDefaults);
       } catch (error) {
         return { ok: false, error: error.message };
       }
@@ -225,7 +273,7 @@ function registerPreferencesIpc({
       typeof next.petKey === "string" &&
       listAvailablePets().some((pet) => pet.key === next.petKey)
     ) {
-      applyPet(next.petKey);
+      if (applyPet(next.petKey) === false) return { ok: false, error: uiText("설정 파일을 저장하지 못했습니다.") };
     }
     if (Object.values(ACTIVITY_BUBBLE_MODES).includes(next.activityBubbleMode)) {
       setActivityBubbleMode(next.activityBubbleMode);
@@ -248,7 +296,7 @@ function registerPreferencesIpc({
       localeChanged = uiI18n.locale !== previousLocale;
     }
     if (patch.autoUpdate === true) checkForAutomaticUpdate();
-    if (patch.chatAgentDefaults || patch.chatModelDefaults || patch.chatDefaultAccountParticipants || patch.chatTeamDefaults) chatFeature.refreshAgents();
+    if (patch.chatAgentDefaults || patch.chatModelDefaults || patch.chatDefaultAccountParticipants || patch.chatTeamDefaults || patch.defaultToolApproval) chatFeature.refreshAgents();
     const effectiveWorkMode = Object.hasOwn(patch, "workMode") ? patch.workMode : Boolean(previousSettings.workMode);
     const effectiveHidePet = Object.hasOwn(patch, "hideDesktopPet") ? patch.hideDesktopPet : Boolean(previousSettings.hideDesktopPet);
     if (Object.hasOwn(patch, "workMode") || Object.hasOwn(patch, "hideDesktopPet")) {

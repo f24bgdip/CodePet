@@ -1,5 +1,280 @@
 # Release notes / 릴리즈 노트
 
+## 1.8.40 — 2027-01-02
+
+### 한국어
+
+- 새 대화에 저장된 프리셋을 기본/추가 에이전트로 선택하고 각 역할 지침을 따로 설정할 수 있어요. 로컬 내장 브라우저를 대화 전환 시 그대로 유지하며 원격 웹 상태 표시줄의 참가자 이름을 수정했어요. Android 앱 APK는 기존 서명 환경에서 별도 배포가 필요해요. [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+### English
+
+- Choose saved presets as default and additional agents with separate role instructions, keep the local embedded browser alive across conversation switches, and show exact participant names in the remote web status bar. The Android APK requires a separate signed release. [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+### 日本語
+
+- 保存済みプリセットを新規会話のメイン・追加エージェントとして選び、個別の役割指示を設定できます。会話切り替え時にローカル内蔵ブラウザーを維持し、リモート Web のステータスバーの参加者名を修正しました。Android APK は別途署名付きで配布する必要があります。 [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+### 简体中文
+
+- 可将已保存的预设用于新会话的主代理和附加代理，并分别设置角色指令。切换会话时保留本地内置浏览器，并修复远程网页状态栏的参与者名称。Android APK 需另行签名发布。 [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+### 繁體中文
+
+- 可將已儲存的預設用於新對話的主要與附加代理，並分別設定角色指示。切換對話時保留本機內建瀏覽器，並修正遠端網頁狀態列的參與者名稱。Android APK 需另行簽署發佈。 [#73](https://github.com/nokryong/CodePet/issues/73) [#75](https://github.com/nokryong/CodePet/issues/75) [#64](https://github.com/nokryong/CodePet/issues/64) [#76](https://github.com/nokryong/CodePet/issues/76)
+
+## 1.8.39 — 2027-01-02
+
+### 한국어
+
+- 설정 파일 읽기 실패 시 원본을 보호하고 손상 원본을 백업하며, Windows 대화 저장 중 일시 잠금을 재시도해 저장된 메시지 전달을 유지해요. [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+### English
+
+- Protect existing settings from failed reads, preserve damaged originals, and retry transient Windows chat-save locks without suppressing saved messages. [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+### 日本語
+
+- 設定ファイルの読み取り失敗時に元の設定を守り、破損した原本を保存します。Windows の一時的な会話保存ロックを再試行し、保存済みメッセージの表示を維持します。 [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+### 简体中文
+
+- 保护读取失败的原始设置，备份损坏文件，并重试 Windows 临时聊天保存锁，保留已保存消息的传递。 [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+### 繁體中文
+
+- 保護讀取失敗的原始設定，備份損毀檔案，並重試 Windows 暫時聊天儲存鎖，維持已儲存訊息的傳遞。 [#77](https://github.com/nokryong/CodePet/issues/77) [#78](https://github.com/nokryong/CodePet/issues/78)
+
+## 1.8.38 — 2027-01-01
+
+### 한국어
+
+- 사용자 첨부 이미지를 원본 화질과 비율을 유지한 뷰어에서 열 수 있어요. 썸네일 크기 제한을 넘는 이미지와 연결된 원격 클라이언트의 이미지도 지원해요. [#72](https://github.com/nokryong/CodePet/issues/72)
+
+### English
+
+- Open user-attached images at original quality in an aspect-ratio-preserving viewer, including images larger than the thumbnail limit and images from paired remote clients. [#72](https://github.com/nokryong/CodePet/issues/72)
+
+### 日本語
+
+- ユーザーの添付画像を元の画質と縦横比を保ったビューアーで開けます。サムネイルのサイズ制限を超える画像やペアリング済みリモートクライアントの画像にも対応します。 [#72](https://github.com/nokryong/CodePet/issues/72)
+
+### 简体中文
+
+- 用户附加的图片可在保留原始画质和宽高比的查看器中打开，包括超过缩略图大小限制的图片及已配对远程客户端的图片。 [#72](https://github.com/nokryong/CodePet/issues/72)
+
+### 繁體中文
+
+- 使用者附加的圖片可在保留原始畫質與長寬比的檢視器中開啟，包括超過縮圖大小限制的圖片及已配對遠端用戶端的圖片。 [#72](https://github.com/nokryong/CodePet/issues/72)
+
+## 1.8.37 — 2027-01-01
+
+### 한국어
+
+- 완료된 답변에서 굵게·기울임·취소선 안의 마크다운 링크를 클릭할 수 있어요. 생성 중 미완성 링크는 비활성 상태를 유지해요. [#69](https://github.com/nokryong/CodePet/issues/69)
+
+### English
+
+- Links within bold, italic and strikethrough Markdown are clickable in completed replies; incomplete streaming links remain inactive. [#69](https://github.com/nokryong/CodePet/issues/69)
+
+### 日本語
+
+- 完了した応答では太字・斜体・取り消し線内の Markdown リンクをクリックできます。ストリーミング中の未完成リンクは無効のままです。 [#69](https://github.com/nokryong/CodePet/issues/69)
+
+### 简体中文
+
+- 已完成回复中的粗体、斜体和删除线内的 Markdown 链接可点击；流式输出中的未完成链接保持禁用。 [#69](https://github.com/nokryong/CodePet/issues/69)
+
+### 繁體中文
+
+- 已完成回覆中的粗體、斜體和刪除線內的 Markdown 連結可點擊；串流輸出中的未完成連結維持停用。 [#69](https://github.com/nokryong/CodePet/issues/69)
+
+## 1.8.36 — 2027-01-01
+
+### 한국어
+
+- 각 에이전트의 **그룹 호출에 포함**을 끄면 `@all`에서 제외돼요. 직접 멘션하면 여전히 응답하며, 모든 참가자를 제외한 그룹 호출은 기본 에이전트로 넘어가지 않아요. [#67](https://github.com/nokryong/CodePet/issues/67)
+- **설정 → 에이전트**에서 Codex·Claude·agy 프리셋을 저장할 수 있어요. 이름·호출명·모델·추론·캐릭터·그룹 호출 참여 여부를 지정하고, 같은 CLI의 여러 프리셋을 채팅에 독립 참가자로 추가하세요. 기존 대화의 참가자 설정은 유지돼요. [#68](https://github.com/nokryong/CodePet/issues/68)
+- 연결된 원격 클라이언트에서도 호스트에 저장된 프리셋 추가와 그룹 호출 참여 설정을 이용할 수 있어요. 계정 로그인과 도구 승인 정책은 그대로 유지돼요.
+
+### English
+
+- Turn off **Include in group calls** for an agent to exclude it from `@all` while keeping direct mentions available. An empty group selection does not fall back to the main agent. [#67](https://github.com/nokryong/CodePet/issues/67)
+- Save reusable Codex, Claude and agy presets in **Settings → Agents**, with separate names, mention handles, models, reasoning effort, characters and group-call preferences. Add multiple presets from the same CLI as independent participants; existing chat participant settings are preserved. [#68](https://github.com/nokryong/CodePet/issues/68)
+- Paired remote clients can add presets saved on the host and change group-call participation under existing permissions. Account sign-in and tool-approval policies are unchanged.
+
+### 日本語
+
+- エージェントの**グループ呼び出しに含める**をオフにすると、`@all` から除外されます。個別メンションは引き続き利用でき、対象がいないグループ呼び出しはメインエージェントに転送されません。 [#67](https://github.com/nokryong/CodePet/issues/67)
+- **設定 → エージェント**で Codex、Claude、agy のプリセットを保存できます。名前、メンション名、モデル、推論設定、キャラクター、グループ呼び出しへの参加を指定し、同じ CLI の複数プリセットを独立した参加者として追加できます。既存の会話設定は保持されます。 [#68](https://github.com/nokryong/CodePet/issues/68)
+- 接続済みのリモートクライアントでも、ホストに保存されたプリセットの追加とグループ呼び出し設定を既存の権限内で利用できます。ログインとツール承認ポリシーは変更されません。
+
+### 简体中文
+
+- 关闭智能体的**加入群组调用**后，可将其排除在 `@all` 之外，仍可直接提及它。没有参与者的群组调用不会回退到主智能体。 [#67](https://github.com/nokryong/CodePet/issues/67)
+- 在**设置 → 智能体**中保存 Codex、Claude 和 agy 预设，独立设置名称、提及名、模型、推理强度、角色与群组调用偏好。可将同一 CLI 的多个预设作为独立参与者加入会话；现有参与者设置保持不变。 [#68](https://github.com/nokryong/CodePet/issues/68)
+- 已配对的远程客户端可以在现有权限内添加主机保存的预设并修改群组调用参与设置。账户登录和工具批准策略不变。
+
+### 繁體中文
+
+- 關閉代理程式的**加入群組呼叫**後，可將其排除在 `@all` 之外，仍可直接提及它。沒有參與者的群組呼叫不會回退至主要代理程式。 [#67](https://github.com/nokryong/CodePet/issues/67)
+- 在**設定 → 代理程式**中儲存 Codex、Claude 與 agy 預設，獨立設定名稱、提及名稱、模型、推理強度、角色與群組呼叫偏好。可將同一 CLI 的多個預設作為獨立參與者加入會話；既有參與者設定維持不變。 [#68](https://github.com/nokryong/CodePet/issues/68)
+- 已配對的遠端用戶端可在既有權限內加入主機儲存的預設並修改群組呼叫參與設定。帳號登入與工具核准政策不變。
+
+## 1.8.35 — 2026-12-31
+
+### 한국어
+
+- 채팅마다 미전송 초안을 독립적으로 유지해요. 다른 채팅으로 전환하거나 메시지를 전송해도 기존 초안에 영향을 주지 않아요. [#62](https://github.com/nokryong/CodePet/issues/62)
+- 답변 생성 중에도 제목, 목록, 코드 블록 등 마크다운 서식을 점진적으로 표시해요. [#63](https://github.com/nokryong/CodePet/issues/63)
+- 채팅별 작업 패널의 열림 여부, 선택 탭, 지원되는 스크롤 위치를 복원해요. 터미널과 브라우저는 명시적으로 다시 열어야 해요. [#64](https://github.com/nokryong/CodePet/issues/64)
+
+### English
+
+- Keep unsent drafts separate for each chat. Switching chats or sending a message no longer affects another chat's draft. [#62](https://github.com/nokryong/CodePet/issues/62)
+- Markdown formatting, including headings, lists, and code blocks, appears progressively while a response streams. [#63](https://github.com/nokryong/CodePet/issues/63)
+- Restore each chat's work-panel visibility, selected tab, and supported scroll positions. Explicitly reopen terminal and browser tools. [#64](https://github.com/nokryong/CodePet/issues/64)
+
+### 日本語
+
+- 未送信の下書きを会話ごとに保持します。会話の切り替えやメッセージの送信が別の会話の下書きに影響しなくなります。 [#62](https://github.com/nokryong/CodePet/issues/62)
+- 応答のストリーミング中にも、見出し、リスト、コードブロックなどの Markdown 書式を順次表示します。 [#63](https://github.com/nokryong/CodePet/issues/63)
+- 会話ごとに作業パネルの開閉状態、選択タブ、対応するスクロール位置を復元します。ターミナルとブラウザーは明示的に開き直してください。 [#64](https://github.com/nokryong/CodePet/issues/64)
+
+### 简体中文
+
+- 按会话独立保留未发送草稿。切换会话或发送消息不会影响其他会话的草稿。 [#62](https://github.com/nokryong/CodePet/issues/62)
+- 流式回复时逐步显示标题、列表、代码块等 Markdown 格式。 [#63](https://github.com/nokryong/CodePet/issues/63)
+- 恢复各会话工作面板的展开状态、所选标签和支持的滚动位置。终端与浏览器需要主动重新打开。 [#64](https://github.com/nokryong/CodePet/issues/64)
+
+### 繁體中文
+
+- 依會話獨立保留未傳送草稿。切換會話或傳送訊息不會影響其他會話的草稿。 [#62](https://github.com/nokryong/CodePet/issues/62)
+- 串流回覆時逐步顯示標題、清單、程式碼區塊等 Markdown 格式。 [#63](https://github.com/nokryong/CodePet/issues/63)
+- 還原各會話工作面板的開關狀態、所選分頁與支援的捲動位置。終端機與瀏覽器需要明確重新開啟。 [#64](https://github.com/nokryong/CodePet/issues/64)
+
+## 1.8.34 — 2026-12-31
+
+### 한국어
+
+- 설정에서 새 대화에 기본 참가할 추가 CLI 에이전트를 여러 명 선택할 수 있어요. 기본 에이전트는 그대로이며 기존 대화와 선택하지 않은 에이전트에는 영향을 주지 않아요. [#58](https://github.com/nokryong/CodePet/issues/58)
+- 진행 메시지에 캐릭터 이모티콘 태그 대신 이미지가 표시돼요. [#59](https://github.com/nokryong/CodePet/issues/59)
+
+### English
+
+- Select additional CLI agents to join new threads by default. The main agent remains the default, and existing threads are preserved. [#58](https://github.com/nokryong/CodePet/issues/58)
+- Character emote images now render in progress messages instead of raw emote tags. [#59](https://github.com/nokryong/CodePet/issues/59)
+
+### 日本語
+
+- 新規スレッドに既定で参加する追加 CLI エージェントを選択できます。メインエージェントと既存のスレッドは変更されません。 [#58](https://github.com/nokryong/CodePet/issues/58)
+- 進行メッセージでキャラクター絵文字のタグではなく画像が表示されます。 [#59](https://github.com/nokryong/CodePet/issues/59)
+
+### 简体中文
+
+- 可选择默认加入新会话的其他 CLI 智能体。主智能体仍为默认，现有会话保持不变。 [#58](https://github.com/nokryong/CodePet/issues/58)
+- 进度消息会显示角色表情图片，而不是原始表情标签。 [#59](https://github.com/nokryong/CodePet/issues/59)
+
+### 繁體中文
+
+- 可選擇預設加入新會話的其他 CLI 代理程式。主要代理程式仍為預設，既有會話維持不變。 [#58](https://github.com/nokryong/CodePet/issues/58)
+- 進度訊息會顯示角色表情圖片，而非原始表情標籤。 [#59](https://github.com/nokryong/CodePet/issues/59)
+
+## 1.8.33 — 2026-12-30
+
+### 한국어
+
+- 폰의 **방 설정**에서 에이전트 이름 아래 **도구 승인 → 전체 권한**을 직접 선택하고 확인할 수 있어요.
+- PC와 [Android 앱](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)을 업데이트하세요. 새 원격 스레드는 PC의 기본값을 따릅니다. 기존 스레드에서 직접 선택한 값과 PC에서 명시적으로 제한한 기기별 승인 범위는 유지돼요.
+
+### English
+
+- On a paired phone, open **Room settings** and select **Tool approval → Full access** under the agent’s name. Confirm on the phone.
+- Update the host PC and the [Android app](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk). New remote threads follow the host default. Existing thread choices and explicit per-device limits stay in place.
+
+### 日本語
+
+- 接続したスマートフォンの**ルーム設定**で、エージェント名の下にある**ツール承認 → フルアクセス**を選び、その場で確認できます。
+- 接続先の PC と [Android アプリ](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)を更新してください。新しいリモートスレッドは PC の既定値に従います。既存のスレッドの選択と、明示的に設定した端末ごとの上限は維持されます。
+
+### 简体中文
+
+- 在已配对手机的**聊天室设置**中，直接在智能体名称下选择**工具批准 → 完全权限**并在手机上确认。
+- 请更新主机和 [Android 应用](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)。新建的远程会话沿用主机默认值。已有会话的选择和明确设置的设备权限上限会保留。
+
+### 繁體中文
+
+- 在已配對手機的**聊天室設定**中，直接在代理程式名稱下選擇**工具核准 → 完整權限**並在手機上確認。
+- 請更新主機和 [Android 應用程式](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk)。新建的遠端會話沿用主機預設值。現有會話的選擇和明確設定的裝置權限上限都會保留。
+
+## 1.8.32 — 2026-12-30
+
+### 한국어
+
+- 설정에서 도구 승인 기본값을 정하고, 스레드마다 각 CLI가 기본값을 따르거나 수동 승인·자동 승인·전체 권한을 쓰도록 선택할 수 있어요.
+- 자동 승인은 지원되는 CLI에서 AI가 위험을 판단합니다. 전체 권한은 도구 승인과 작업 폴더 제한을 해제하므로 신뢰하는 작업에서만 선택하세요. 기존 자동 승인 설정은 전체 권한으로 바뀌지 않습니다.
+- PC와 [Android 앱](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)을 모두 업데이트하세요. PC의 **설정 → 원격 접속**에서 기기별로 허용할 도구 승인 범위를 정한 뒤, 휴대폰의 **방 설정**에서 에이전트를 펼쳐 선택할 수 있습니다.
+
+### English
+
+- Choose a tool approval default in Settings. Each CLI in a thread can follow that default or use Manual approval, Auto-approval, or Full access.
+- With Auto-approval, supported CLIs use AI to assess tool risks. Full access removes CLI approval prompts and workspace limits. Use it only for trusted tasks. Existing auto-approval settings stay at Auto-approval.
+- Update the host PC and the [Android app](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk). Set the maximum tool access for each device under **Settings → Remote access** on the host. Expand an agent in **Room settings** on your phone to choose a mode.
+
+### 日本語
+
+- 設定でツール承認の既定値を選べます。スレッド内の CLI ごとに、アプリの既定値、手動承認、自動承認、フルアクセスを選択できます。
+- 自動承認では対応する CLI の AI がリスクを判断します。フルアクセスはツール承認と作業フォルダーの制限を解除するため、信頼できる作業にだけ使用してください。以前の自動承認はそのまま維持されます。
+- 接続先の PC と [Android アプリ](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)を更新してください。PC の**設定 → リモートアクセス**で端末ごとの権限の上限を設定し、スマートフォンの**ルーム設定**でエージェントを展開して選択します。
+
+### 简体中文
+
+- 可在设置中选择工具批准的默认值。每个会话中的 CLI 都可以使用应用默认值，或单独选择手动批准、自动批准或完全权限。
+- 自动批准由支持该功能的 CLI 使用 AI 判断风险。完全权限会取消 CLI 的工具批准提示及工作区限制，请仅用于可信任务。原有的自动批准设置将继续保留。
+- 请更新主机和 [Android 应用](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)。在主机的**设置 → 远程访问**中为各设备设置工具权限上限，再在手机的**聊天室设置**中展开智能体并选择模式。
+
+### 繁體中文
+
+- 可在設定中選擇工具核准的預設值。各會話中的 CLI 可沿用應用程式預設值，或個別選擇手動核准、自動核准或完整權限。
+- 自動核准由支援此功能的 CLI 使用 AI 判斷風險。完整權限會解除 CLI 的工具核准提示及工作區限制，請僅用於信任的作業。原有的自動核准設定會保留。
+- 請更新主機和 [Android 應用程式](https://github.com/nokryong/CodePet/releases/download/v1.8.32/CodePet-Remote-1.8.32.apk)。在主機的**設定 → 遠端存取**中為各裝置設定工具權限上限，再於手機的**聊天室設定**中展開代理程式並選擇模式。
+
+## 1.8.31 — 2026-12-29
+
+### 한국어
+
+- 백그라운드 작업이 출력 연결을 계속 사용해도 완료된 답변이 채팅에 도착해요. 답변을 전달하기 위해 실행 중인 개발 서버를 종료하지 않아요. [#56](https://github.com/nokryong/CodePet/issues/56)
+- 도구 자동 승인을 켜도 CLI의 작업 폴더 권한 정책을 유지해요. 재시도는 같은 권한으로 한 번만 진행해요. [#57](https://github.com/nokryong/CodePet/issues/57)
+- Claude의 도구 실행과 Codex의 파일 변경은 요청별로 승인할 수 있어요. Codex가 별도로 요청한 추가 권한은 이번 턴이 끝나면 만료돼요.
+- 새 승인 정책은 작업을 실행하는 PC에 적용돼요. PC와 [Android 앱](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk)을 함께 업데이트해 주세요.
+
+### English
+
+- Completed replies now reach chat even when a background process keeps the output pipes open. Running development servers stay up. [#56](https://github.com/nokryong/CodePet/issues/56)
+- Tool auto-approval keeps the CLI's workspace policy in effect. Retries run once with the same permissions. [#57](https://github.com/nokryong/CodePet/issues/57)
+- You can approve individual Claude tool calls and Codex file changes. Additional permissions requested separately by Codex expire at the end of the current turn.
+- The host PC enforces the new approval policy. Update both the host and the [Android app](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk).
+
+### 日本語
+
+- バックグラウンドのプロセスが出力先を開いたままでも、完了した回答がチャットに届くようになりました。実行中の開発サーバーはそのまま動作します。 [#56](https://github.com/nokryong/CodePet/issues/56)
+- ツールの自動承認を有効にしても、CLI のワークスペース権限が維持されます。再試行は同じ権限で一度だけ行います。 [#57](https://github.com/nokryong/CodePet/issues/57)
+- Claude のツール実行と Codex のファイル変更を個別に承認できます。Codex が別途要求した追加権限は、現在のターンが終わると失効します。
+- 新しい承認ポリシーは処理を実行する PC に適用されます。PC と [Android アプリ](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk)の両方を更新してください。
+
+### 简体中文
+
+- 即使后台进程一直占用输出管道，已完成的回复也能送达聊天窗口。正在运行的开发服务器会继续运行。 [#56](https://github.com/nokryong/CodePet/issues/56)
+- 开启工具自动批准后，CLI 的工作区权限策略仍然生效。重试只会以原有权限执行一次。 [#57](https://github.com/nokryong/CodePet/issues/57)
+- 可以逐项批准 Claude 的工具调用和 Codex 的文件更改。Codex 单独申请的额外权限在当前轮次结束时失效。
+- 新的批准策略由执行任务的电脑实施。请同时更新电脑端和 [Android 应用](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk)。
+
+### 繁體中文
+
+- 即使背景程序持續占用輸出管道，已完成的回覆也能送達聊天視窗。執行中的開發伺服器會繼續運作。 [#56](https://github.com/nokryong/CodePet/issues/56)
+- 開啟工具自動核准後，CLI 的工作區權限原則仍然生效。重試只會以原有權限執行一次。 [#57](https://github.com/nokryong/CodePet/issues/57)
+- 可逐項核准 Claude 的工具呼叫和 Codex 的檔案變更。Codex 另行要求的額外權限會在本輪結束時失效。
+- 新的核准原則由執行工作的電腦套用。請同時更新電腦版與 [Android 應用程式](https://github.com/nokryong/CodePet/releases/download/v1.8.31/CodePet-Remote-1.8.31.apk)。
+
 ## 1.8.30 — 2026-12-23
 
 ### 한국어

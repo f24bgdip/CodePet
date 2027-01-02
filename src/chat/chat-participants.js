@@ -3,11 +3,12 @@ const { CodexChatAccounts } = require("./codex-chat-accounts");
 const { SavedChatAccounts } = require("./saved-chat-accounts");
 const { AgyChatAccounts } = require("./agy-chat-accounts");
 const { localModelRecord } = require("./local-models");
-
+const { PRESET_PROVIDERS, isPresetId, normalizePreset, presetEntries } = require("./chat-agent-presets");
+const { aliasKey } = require("./chat-agent-identity");
+const { selectionError } = require("../providers/provider-model-catalog");
 
 function createChatParticipants({
   services, options, activeQuotaAccounts, savedQuota, rooms, ensureCapabilityService, providerRecords,
-  generalSettings,
 }) {
   const accountServices = new Map();
   const accountProviders = ["codex", "claude", "agy"];
@@ -129,6 +130,8 @@ function createChatParticipants({
         ...(member.character ? { character: member.character } : {}),
         model: member.model || "default", effort: member.effort || "default",
         ...(typeof member.fastMode === "boolean" ? { fastMode: member.fastMode } : {}),
+        ...(member.includeInGroup === false ? { includeInGroup: false } : {}),
+        ...(isPresetId(member.presetId) && !profileKey ? { presetId: member.presetId, roleInstructions: member.roleInstructions } : {}),
       };
     }
     return agents;
@@ -178,6 +181,21 @@ function createChatParticipants({
     return service.defs.map(({ id, name }) => ({ id, name, available: canSelectMainAgent(id, defaults) }));
   }
 
+  function selectablePreset(id, defaults = options.getDefaultIdentities?.(), saved = options.getAgentPresets?.()) {
+    if (!isPresetId(id) || !saved || !Object.hasOwn(saved, id)) return null;
+    try {
+      const service = ensureCapabilityService();
+      const preset = normalizePreset(saved[id], service.defs, defaults);
+      if (!canSelectMainAgent(preset.providerId, defaults)
+          || selectionError(service.getRecord(preset.providerId) || {}, preset.model, preset.effort)) return null;
+      return preset;
+    } catch { return null; }
+  }
+
+  function canSelectDefaultAgent(id, defaults, saved) {
+    return isPresetId(id) ? Boolean(selectablePreset(id, defaults, saved)) : canSelectMainAgent(id, defaults);
+  }
+
   function defaultClis(records, agents, members = teamMembers()) {
     const defaults = options.getDefaultIdentities?.() || {};
     const candidates = records.filter(({ id }) => canSelectMainAgent(id, defaults, members) && agents?.[id]?.enabled !== false);
@@ -189,7 +207,53 @@ function createChatParticipants({
     return selected.length ? selected : candidates.slice(0, 1).map(({ id }) => id);
   }
 
-  function createThread(input = {}, { local = false } = {}) {
+  function canFollowDefault(context) {
+    return !context || context.canEnableFullAccess === true;
+  }
+
+  function initialParticipants(records, config) {
+    const defaults = options.getDefaultIdentities?.() || {};
+    const saved = options.getAgentPresets?.() || {};
+    const service = ensureCapabilityService();
+    const fallback = defaultClis(records, {}, [])[0];
+    const preferred = options.getMainAgent?.();
+    const mainChoice = selectablePreset(preferred, defaults, saved) ? preferred : fallback;
+    if (!mainChoice) return { agents: {}, mainAgentId: "" };
+    const available = new Set(records.filter(({ id }) => canSelectMainAgent(id, defaults)).map(({ id }) => id));
+    const occupied = new Set(service.defs.flatMap(def => [def.id, ...(def.aliases || []), defaults[def.id]?.mention].filter(Boolean).map(aliasKey)));
+    for (const preset of presetEntries(saved, service.defs, defaults)) occupied.add(aliasKey(preset.mention));
+    const agents = {};
+    const selected = new Map();
+    const add = id => {
+      if (selected.has(id)) return selected.get(id);
+      let participantId = id;
+      if (isPresetId(id)) {
+        const preset = selectablePreset(id, defaults, saved);
+        if (!preset) return "";
+        let index = 2;
+        while (occupied.has(aliasKey(preset.providerId + "-" + index)) || Object.hasOwn(agents, preset.providerId + "-" + index)) index++;
+        participantId = preset.providerId + "-" + index;
+        occupied.add(aliasKey(participantId));
+        agents[participantId] = { ...preset, presetId: id, enabled: true, ...config };
+      } else {
+        if (!available.has(id)) return "";
+        agents[id] = { ...config };
+      }
+      selected.set(id, participantId);
+      return participantId;
+    };
+    const mainAgentId = add(mainChoice);
+    const additional = options.getAdditionalAgents?.();
+    if (Array.isArray(additional)) for (const id of additional) add(id);
+    return { agents, mainAgentId };
+  }
+
+  function usesUpstreamDefaults() {
+    return !options.getTeamDefaults?.()
+      && (options.getAdditionalAgents?.() !== undefined || isPresetId(options.getMainAgent?.()));
+  }
+
+  function createThread(input = {}, context) {
     const teamConfigured = Boolean(options.getTeamDefaults?.());
     const registered = teamMembers();
     const agents = teamConfigured ? teamMemberConfigs(registered)
@@ -198,7 +262,11 @@ function createChatParticipants({
       ? Object.keys(agents).map((id) => participantRecord({ agents }, id)).filter(Boolean)
       : providerRecords().filter(({ id }) => canSelectMainAgent(id));
     const mainAgentIds = defaultClis(defaultParticipants, agents, registered);
-    const pendingToolAutoApprove = local && generalSettings().defaultToolAutoApprove;
+    const inheritToolApproval = canFollowDefault(context);
+    const initial = inheritToolApproval ? { toolApproval: "default" } : {};
+    if (usesUpstreamDefaults()) {
+      return services.store.createSession({ ...input, inheritToolApproval, ...initialParticipants(providerRecords(), initial) });
+    }
     if (!teamConfigured) for (const record of defaultParticipants) agents[record.id] ??= {};
     const configured = teamConfigured ? [] : options.getDefaultAccountParticipants?.() || [];
     const seenProfiles = new Set();
@@ -236,12 +304,12 @@ function createChatParticipants({
       if (rightRank !== undefined) return 1;
       return 0;
     }));
-    return services.store.createSession({ ...input, pendingToolAutoApprove, mainAgentIds, agents: orderedAgents });
+    for (const config of Object.values(orderedAgents)) Object.assign(config, initial);
+    return services.store.createSession({ ...input, inheritToolApproval, mainAgentIds, agents: orderedAgents });
   }
 
   function initialCliSettings(meta, context) {
-    return !context && meta.defaultToolAutoApprove === true && meta.permissionMode === "workspace-write"
-      ? { autoApprove: true } : {};
+    return canFollowDefault(context) && meta.inheritToolApproval === true ? { toolApproval: "default" } : {};
   }
 
   // Once initialized, the keys of agents are the roster. A missing mainAgentIds
@@ -254,6 +322,11 @@ function createChatParticipants({
     if (!records.length && ensureCapabilityService().defs.length) return meta;
     const agents = { ...meta.agents };
     const legacy = !Object.hasOwn(meta, "mainAgentId") && !Object.hasOwn(meta, "mainAgentIds");
+    if (!legacy && !Object.keys(agents).length && usesUpstreamDefaults()) {
+      const initial = initialParticipants(records, initialCliSettings(meta));
+      if (!initial.mainAgentId) return meta;
+      return services.store.initializeParticipants(meta, initial.agents, [initial.mainAgentId]);
+    }
     if (legacy) {
       const defaults = options.getDefaultIdentities?.();
       for (const record of records) {
@@ -292,12 +365,12 @@ function createChatParticipants({
         if (record) records.push(record);
       }
     }
-    return sortParticipantRecords(records);
+    return usesUpstreamDefaults() ? records : sortParticipantRecords(records);
   }
 
   return {
     accountProviders, quotaAccount, refreshSavedQuotas, prepareSavedQuotas, accountService,
-    participantRecord, discoverParticipants, canSelectMainAgent, mainAgentChoices, createThread,
+    participantRecord, discoverParticipants, canSelectMainAgent, canSelectDefaultAgent, mainAgentChoices, createThread,
     initialCliSettings, roomMeta, participantProviders,
   };
 }

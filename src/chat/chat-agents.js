@@ -44,6 +44,7 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
     id: record.id,
     ...(isCharacter(character) ? { character } : {}),
     providerId: record.providerId || record.id,
+    ...(config.presetId ? { presetId: config.presetId } : {}),
     accountLabel: record.accountLabel || "",
     name: config.name || record.name,
     mention,
@@ -52,6 +53,7 @@ function roomAgentFromCapability(record, config = {}, permissionMode = "chat", m
     available,
     ...(hidden ? { hidden: true } : {}),
     enabled: config.enabled ?? available,
+    includeInGroup: config.includeInGroup !== false,
     reason: signedOut ? record.authReason || uiText("로그인이 필요합니다.") : modeSupported
       ? record.reason || invalidSelection
       : permissionMode === "chat"

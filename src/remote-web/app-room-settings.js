@@ -77,20 +77,23 @@
       if (!editor.accounts) {
         actions.append(ui.actionButton(uiText("참가자 추가"), locked, () => void participantAction(editor, "accountsList"), true));
       } else {
-        const accounts = editor.accounts.filter(account => !agents.some(agent => account.kind === "cli"
-          ? agent.id === account.providerId
-          : agent.providerId === (account.providerId || "codex") && agent.profileKey === account.key));
+        const accounts = editor.accounts.filter(account => !agents.some(agent => account.kind === "preset"
+          ? agent.presetId === account.id : account.kind === "cli"
+            ? agent.id === account.providerId
+            : agent.providerId === (account.providerId || "codex") && agent.profileKey === account.key));
         if (accounts.length) {
           const select = document.createElement("select");
           accounts.forEach((account, index) => {
-            const kind = account.kind === "cli" ? uiText("기본 CLI") : account.kind === "api" ? "API" : account.providerId;
-            select.append(new Option(`${account.label || account.email || account.model || account.providerId} · ${kind}`, String(index)));
+            const kind = account.kind === "preset" ? [uiText("프리셋"), "@" + account.mention, account.providerId, account.model].join(" · ")
+              : account.kind === "cli" ? uiText("기본 CLI") : account.kind === "api" ? "API" : account.providerId;
+            select.append(new Option(`${account.name || account.label || account.email || account.model || account.providerId} · ${kind}`, String(index)));
           });
-          panel.append(ui.participantField(uiText("참가자 추가 (CLI·로컬·API 모델)"), select, locked));
+          panel.append(ui.participantField(uiText("참가자 추가 (CLI·프리셋·로컬·API 모델)"), select, locked));
           actions.append(ui.actionButton(uiText("추가"), locked, () => {
             const account = accounts[select.selectedIndex];
             if (account) void participantAction(editor, "agentAdd", {
-              providerId: account.providerId || "codex", profileKey: account.kind === "cli" ? "" : account.key,
+              providerId: account.providerId || "codex", profileKey: account.kind === "cli" || account.kind === "preset" ? "" : account.key,
+              ...(account.kind === "preset" ? { presetId: account.id } : {}),
             });
           }, true));
         } else {
@@ -228,6 +231,9 @@
         head.classList.add("agent-toggle-head");
         head.prepend(ui.createAvatarElement(providerId, name, { small: true, avatarUrl: agent.avatarUrl }));
         li.append(head);
+        // Older hosts omit this field and do not support the new option.
+        if (typeof agent.includeInGroup === "boolean") li.append(settingSwitch(uiText("그룹 호출에 포함"), agent.includeInGroup,
+          () => change({ includeInGroup: !agent.includeInGroup }), uiText("그룹 호출에서 제외해도 직접 멘션할 수 있어요."), locked));
         if (ctx.state.supportsRoomActions) li.append(participantDetails(editor, agent, locked, expanded));
         if (providerId === "local") return li;
 
@@ -249,12 +255,6 @@
         const summary = document.createElement("summary");
         summary.textContent = [selected?.label || (model === "default" ? uiText("CLI 설정") : model),
           efforts.length ? effortName(agent.effort || "default") : ""].filter(Boolean).join(" · ");
-        if (agent.autoApprove) {
-          const badge = document.createElement("span");
-          badge.className = "approval-badge";
-          badge.textContent = uiText("도구 자동 승인");
-          summary.append(badge);
-        }
         details.append(summary);
         const config = document.createElement("div");
         config.className = "agent-config-row";
@@ -271,24 +271,19 @@
           config.append(hint);
         }
         details.append(config);
-        const on = agent.autoApprove === true;
-        const reason = !editor.access ? uiText("대상 PC의 CodePet을 업데이트해 주세요.")
-          : on ? "" : mode !== "workspace-write" ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
-          : !editor.access.canEnableAutoApprove ? uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.")
-          : agent.available === false ? uiText("사용 불가") : "";
-        const approval = settingSwitch(uiText("도구 자동 승인"), on, async () => {
-          if (on) return change({ autoApprove: false });
-          const target = `${state.pcName || state.activePcKey} · ${activeRoom.title}\n\n`;
-          const ok = await ctx.remoteConfirm(
-            target + uiText`${name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`,
-            { title: uiText("도구 자동 승인"), confirmLabel: uiText("켜기"), danger: true },
-          );
-          if (ok) {
-            change({ autoApprove: true, confirmAutoApprove: true });
-          }
-        }, reason, locked || Boolean(reason));
-        approval.classList.add("agent-approval");
-        details.append(approval);
+        const approval = globalThis.codepetToolApproval.create({
+          uiText, agent: { ...agent, name }, permissionMode: mode, remote: true, access: editor.access, locked,
+          target: `${state.pcName || state.activePcKey} · ${activeRoom.title}`,
+          askApproval: (message, confirmLabel) => ctx.remoteConfirm(message, { title: uiText("도구 승인"), confirmLabel, danger: true }),
+          save: patch => updateRoomPatch({ agentId: agent.id, ...patch }, editor),
+        });
+        const field = document.createElement("label");
+        field.className = "agent-config-field agent-approval";
+        const heading = document.createElement("span");
+        heading.textContent = uiText("도구 승인");
+        field.append(heading, approval.select);
+        if (!approval.hint.hidden) field.append(approval.hint);
+        head.after(field);
         li.append(details);
         return li;
       });
@@ -328,7 +323,8 @@
         const remote = ctx.state.client;
         const reply = await remote.invoke(method, { sessionId: roomId, ...args });
         if (editor !== ctx.state.roomEditor || editor.epoch !== ctx.state.connectEpoch || roomId !== store.getState().activeRoomId) return;
-        editor.accounts = method === "accountsList" ? reply.accounts : null;
+        editor.accounts = method === "accountsList"
+          ? [...(reply.presets || []).map(preset => ({ ...preset, kind: "preset" })), ...(reply.accounts || [])] : null;
         if (method !== "accountsList") return remote.getRoom(roomId);
       });
     }
@@ -366,6 +362,7 @@
         if (res.agentSettings) editor.access = res.agentSettings;
         if (Array.isArray(res.room.providers)) store.setRoomProviders(roomId, res.room.providers);
         store.upsertRoom(res.room);
+        return true;
       } catch (error) {
         if (epoch !== ctx.state.connectEpoch || editor !== ctx.state.roomEditor) return;
         dom.roomSettingsError.textContent = error?.message || uiText("설정을 변경하지 못했어요.");

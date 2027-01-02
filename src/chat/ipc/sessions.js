@@ -62,7 +62,7 @@ function registerSessionsIpc({
       pendingAttachments.delete(sessionId);
       context?.pendingAttachments.delete(sessionId);
       legacyGeneratedImages.delete(sessionId);
-      if (tools) closeWorkspaceTools();
+      closeWorkspaceTools(sessionId);
       let worktreeNotice;
       workspaceJobs.add(sessionId);
       try {
@@ -81,7 +81,7 @@ function registerSessionsIpc({
       let nextId = getActiveSessionId(context);
       let workspaceNotice;
       if (!nextId && !services.store.readOnly) {
-        nextId = createThread({}, { local: !context }).id;
+        nextId = createThread({}, context).id;
         workspaceNotice = setInitialIndependentWorkspace(nextId, context);
       }
       if (nextId) setActiveSessionId(nextId, context);

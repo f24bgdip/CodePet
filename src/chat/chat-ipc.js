@@ -1,3 +1,4 @@
+const { MODES: TOOL_APPROVAL_MODES, resolveApproval } = require("./tool-approval");
 const { t: uiText } = require("../ui-i18n");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -20,6 +21,7 @@ const {
 const { toDiagnostics } = require("../providers/provider-diagnostics");
 const { accountDiagnostic } = require("./chat-account-diagnostics");
 const { identityPatch } = require("./chat-agent-identity");
+const { updateAgentPresets } = require("./chat-agent-presets");
 const { isCharacter } = require("../chat-artwork");
 const { selectionError } = require("../providers/provider-model-catalog");
 const { inheritedModelSelection, resolveModelSelection, updateModelDefaults, validateTeamMemberModels } = require("./chat-model-defaults");
@@ -136,6 +138,7 @@ function createChatFeature(options) {
   const services = {
     store: null,
     workspaceTools: null,
+    workspaceBrowsers: new Map(),
     codexRuntime: null,
     traceStore: null,
     memoryStore: null,
@@ -449,7 +452,7 @@ function createChatFeature(options) {
       context.activeSessionId = sessionId;
       return;
     }
-    if (services.workspaceTools && services.workspaceTools.sessionId !== sessionId) closeWorkspaceTools();
+    if (services.workspaceTools && services.workspaceTools.sessionId !== sessionId) suspendWorkspaceTools();
     services.store.patchConfig({ activeSessionId: sessionId });
   }
 
@@ -562,6 +565,10 @@ function createChatFeature(options) {
     return validateTeamMemberModels(members, (member) => participantRecord({ agents: { [member.id]: member } }, member.id));
   }
 
+  function validateAgentPresets(saved, changes, defaults) {
+    return updateAgentPresets(saved, changes, ensureCapabilityService(), defaults);
+  }
+
   function requireSession(sessionId) {
     if (!ensureStore()) throw new Error(services.storeError || uiText("저장소를 사용할 수 없습니다."));
     if (!sessionId || !services.store.hasSession(sessionId)) throw new Error(uiText("스레드를 찾을 수 없습니다."));
@@ -615,6 +622,10 @@ function createChatFeature(options) {
       else delete next.character;
     }
     if (typeof patch?.enabled === "boolean") next.enabled = patch.enabled;
+    if (patch?.includeInGroup !== undefined) {
+      if (typeof patch.includeInGroup !== "boolean") throw new Error(uiText("그룹 호출 참여 여부를 선택해 주세요."));
+      next.includeInGroup = patch.includeInGroup;
+    }
     if (typeof patch?.model === "string" || typeof patch?.effort === "string") {
       for (const [key, limit] of [["model", 64], ["effort", 16]]) {
         if (typeof patch[key] !== "string") continue;
@@ -628,12 +639,21 @@ function createChatFeature(options) {
       const invalidSelection = selectionError(record, selection.model, effort);
       if (invalidSelection) throw new Error(invalidSelection);
     }
-    if (typeof patch?.autoApprove === "boolean") {
-      if (patch.autoApprove && record.providerId === "local") throw new Error(uiText("로컬 모델에는 실행 도구가 없습니다."));
-      if (patch.autoApprove && meta.permissionMode !== "workspace-write") {
-        throw new Error(uiText("자동 승인은 워크스페이스 쓰기 권한에서만 켤 수 있습니다."));
+    if (patch?.toolApproval !== undefined || patch?.autoApprove !== undefined) {
+      const legacy = patch.toolApproval === undefined && typeof patch.autoApprove === "boolean";
+      const choice = legacy ? (patch.autoApprove ? "auto" : "manual") : patch.toolApproval;
+      if ((!legacy && patch.autoApprove !== undefined) || (choice !== "default" && !TOOL_APPROVAL_MODES.includes(choice))) {
+        throw new Error(uiText("도구 승인 방식을 선택해 주세요."));
       }
-      next.autoApprove = patch.autoApprove;
+      if (record.providerId === "local") throw new Error(uiText("로컬 모델에는 실행 도구가 없습니다."));
+      const mode = resolveApproval({ toolApproval: choice }, generalSettings().defaultToolApproval);
+      if (mode !== "manual" && meta.permissionMode !== "workspace-write") {
+        throw new Error(uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다"));
+      }
+      if (mode === "full" && patch.confirmToolApproval !== "full") throw new Error(uiText("전체 권한을 확인해 주세요."));
+      next.toolApproval = choice;
+      if (choice === "default") delete next.autoApprove;
+      else next.autoApprove = mode === "auto";
     }
     return { ...meta.agents, [agentId]: next };
   }
@@ -706,11 +726,27 @@ function createChatFeature(options) {
     return win;
   }
 
-  function closeWorkspaceTools() {
+  function suspendWorkspaceTools() {
     const current = services.workspaceTools;
     services.workspaceTools = null;
     current?.terminal?.stop();
-    current?.browser?.close();
+    current?.browser?.bounds(null);
+    current?.browser?.cancelPick().catch(() => {});
+  }
+
+  function closeWorkspaceTools(sessionId = services.workspaceTools?.sessionId) {
+    if (services.workspaceTools && services.workspaceTools.sessionId === sessionId) {
+      services.workspaceTools.terminal?.stop();
+      services.workspaceTools = null;
+    }
+    const retained = services.workspaceBrowsers.get(sessionId);
+    services.workspaceBrowsers.delete(sessionId);
+    retained?.browser.close();
+  }
+
+  function closeAllWorkspaceTools() {
+    closeWorkspaceTools();
+    for (const id of services.workspaceBrowsers.keys()) closeWorkspaceTools(id);
   }
 
   function closeDesktopPcs() {
@@ -730,25 +766,49 @@ function createChatFeature(options) {
   function activateWorkspaceTool({ sessionId, tab }, event) {
     const win = requireLocalLinkWindow(event);
     if (tab === null) {
-      closeWorkspaceTools();
+      // A late close from an outgoing renderer must not destroy that room's
+      // retained browser after selecting another conversation.
+      if (sessionId === getActiveSessionId()) closeWorkspaceTools(sessionId);
       return {};
     }
+    const restoreBrowser = tab === "browser-restore";
+    if (restoreBrowser) tab = "browser";
     if (!["changes", "files", "terminal", "browser", "memory", "room"].includes(tab)) throw new Error(uiText("알 수 없는 작업 탭입니다."));
     const workspace = activeWorkspace(sessionId);
-    if (services.workspaceTools && (services.workspaceTools.sessionId !== sessionId || services.workspaceTools.workspace !== workspace)) {
-      closeWorkspaceTools();
+    if (services.workspaceTools && services.workspaceTools.sessionId !== sessionId) suspendWorkspaceTools();
+    if (services.workspaceTools?.sessionId === sessionId && services.workspaceTools.workspace !== workspace) closeWorkspaceTools(sessionId);
+    let retained = services.workspaceBrowsers.get(sessionId);
+    if (retained && (retained.workspace !== workspace || !retained.browser.alive())) {
+      closeWorkspaceTools(sessionId);
+      retained = null;
     }
-    if ((tab === "changes" || tab === "room") && !services.workspaceTools) return {};
+    // Restore only a browser that really remains loaded. Never create a new
+    // WebContentsView or navigate merely because the panel UI was restored.
+    if (restoreBrowser && !retained) return { retained: false };
+    if ((tab === "changes" || tab === "room") && !services.workspaceTools && !retained) return {};
     const tools = services.workspaceTools ||= { sessionId, workspace };
     tools.tab = tab;
-    if (tab !== "browser") tools.browser?.bounds(null);
+    if (tab !== "browser") {
+      retained?.browser.bounds(null);
+      retained?.browser.cancelPick().catch(() => {});
+    }
     if (tab === "files" && workspace && !tools.files) {
       tools.files = require("./chat-workspace-tools").createWorkspaceFiles(workspace);
     }
-    if (tab === "browser" && !tools.browser) {
-      tools.browser = require("./chat-workspace-browser").createWorkspaceBrowser(win, (payload) => {
-        if (services.workspaceTools === tools) broadcast("chat:tools:browser-event", { sessionId, ...payload });
-      }, electron.WebContentsView);
+    if (tab === "browser") {
+      if (!retained) {
+        const browser = require("./chat-workspace-browser").createWorkspaceBrowser(win, (payload) => {
+          const active = services.workspaceTools;
+          if (active?.sessionId === sessionId && active.tab === "browser" &&
+              active.browser === services.workspaceBrowsers.get(sessionId)?.browser) {
+            broadcast("chat:tools:browser-event", { sessionId, ...payload });
+          }
+        }, electron.WebContentsView);
+        retained = { workspace, browser };
+        services.workspaceBrowsers.set(sessionId, retained);
+      }
+      tools.browser = retained.browser;
+      return { retained: true, browserState: tools.browser.state() };
     }
     return {};
   }
@@ -861,11 +921,10 @@ function createChatFeature(options) {
 
   const {
     accountProviders, quotaAccount, refreshSavedQuotas, prepareSavedQuotas, accountService,
-    participantRecord, discoverParticipants, canSelectMainAgent, mainAgentChoices, createThread,
+    participantRecord, discoverParticipants, canSelectMainAgent, canSelectDefaultAgent, mainAgentChoices, createThread,
     initialCliSettings, roomMeta, participantProviders,
   } = createChatParticipants({
     services, options, activeQuotaAccounts, savedQuota, rooms, ensureCapabilityService, providerRecords,
-    generalSettings: (...args) => generalSettings(...args),
   });
 
   const {
@@ -953,25 +1012,25 @@ function createChatFeature(options) {
         if (typeof onWindowReady === "function") onWindowReady(services.chatWindow);
       },
       onClosed: () => {
-        closeWorkspaceTools();
+        closeAllWorkspaceTools();
         closeDesktopPcs();
         services.chatWindow = null;
       },
     });
-    services.chatWindow.on("hide", closeWorkspaceTools);
+    services.chatWindow.on("hide", closeAllWorkspaceTools);
     services.chatWindow.on("focus", () => {
       try { services.chatWindow?.flashFrame?.(false); } catch {}
       if (clearAttention(getActiveSessionId())) broadcast("chat:sessions-changed", sessionsPayload());
     });
-    services.chatWindow.on("minimize", closeWorkspaceTools);
+    services.chatWindow.on("minimize", closeAllWorkspaceTools);
     services.chatWindow.on("close", (event) => options.onWindowClose?.(event, services.chatWindow));
     services.chatWindow.webContents.on?.("render-process-gone", () => {
-      closeWorkspaceTools();
+      closeAllWorkspaceTools();
       closeDesktopPcs();
     });
     services.chatWindow.webContents.on?.("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
       if (isMainFrame && !isSameDocument) {
-        closeWorkspaceTools();
+        closeAllWorkspaceTools();
         closeDesktopPcs();
       }
     });
@@ -985,7 +1044,7 @@ function createChatFeature(options) {
   // 앱 종료: 진행 중이던 세션은 interrupted로 남겨 다음 시작 때 안내합니다.
   function shutdown() {
     services.shuttingDown = true;
-    closeWorkspaceTools();
+    closeAllWorkspaceTools();
     closeDesktopPcs();
     activity.clear();
     legacyGeneratedImages.clear();
@@ -1009,8 +1068,8 @@ function createChatFeature(options) {
     return Promise.allSettled([...pendingProcesses, ...closing]).then(release);
   }
 
-  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, validateTeamModels,
-    mainAgentChoices, canSelectMainAgent, refreshAgents, updateUsageMini, updateUsageWarningThreshold, resetMemoryEmbeddings, shutdown };
+  return { registerIpcHandlers, openWindow, getWindow, findCodexSession, refreshAttentionBadge, loadModelCatalog, validateModelDefaults, validateTeamModels, validateAgentPresets,
+    mainAgentChoices, canSelectMainAgent, canSelectDefaultAgent, refreshAgents, updateUsageMini, updateUsageWarningThreshold, resetMemoryEmbeddings, shutdown };
 }
 
 module.exports = {

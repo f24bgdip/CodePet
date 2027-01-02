@@ -149,12 +149,12 @@ test("changing multiple provider preferences while save is in flight preserves t
     THEME_PATCH_KEYS: new Set(["colorMode", "themePreset", "accentPreset", "accentColor", "uiFontSize", "codeFontSize", "reducedMotion", "fontFamily", "fontSize"]),
     setTimeout, clearTimeout, setSegmentedValue() {}, hideError() {}, applyAppearance() {},
     renderArtworkPreview() {}, renderThemeControls() {}, renderFonts() {}, syncBubbleBgControl() {}, syncBubbleTextControl() {},
-    renderMainAgentChoice() {},
+    renderToolApproval() {}, root: {},
     resolveInstalledFontFamily: v => v || "",
     responseError: (response, fallback) => response?.error || fallback,
     showError(message) { throw Error(message); },
     $: selector => {
-      if (!elements.has(selector)) elements.set(selector, { value: "", checked: false });
+      if (!elements.has(selector)) elements.set(selector, { dataset: {}, value: "", checked: false });
       return elements.get(selector);
     },
     $$: selector => selector === "[data-busy-message-mode]" ? modes : [],

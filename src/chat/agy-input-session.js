@@ -3,7 +3,7 @@ const { t: uiText } = require("../ui-i18n");
 const { version } = require("../../package.json");
 const { textTail } = require("./chat-agent-runner");
 const { sniffImageMime } = require("./chat-attachments");
-const { redactSensitiveText } = require("./chat-run-diagnostics");
+const { previewToolInput, redactSensitiveText } = require("./chat-run-diagnostics");
 
 function imageBlock(entry, fsApi = fs) {
   const filePath = typeof entry === "string" ? entry : entry?.path;
@@ -99,8 +99,17 @@ function createAgyInputSession(io, options = {}) {
     sessionId = result.sessionId || options.cliSessionId;
     if (!sessionId) throw new Error(uiText("AGY 세션 ID를 받지 못했습니다."));
     if (options.cliSessionId && sessionId !== options.cliSessionId) throw new Error(uiText("AGY가 요청한 대화와 다른 세션을 반환했습니다."));
-    const modeId = options.permissionMode === "workspace-write" ? "accept-edits" : "plan";
-    await request("session/set_mode", { sessionId, modeId });
+    // Auto requires a supported sandbox and account. Never substitute a mode
+    // that skips permissions if this particular ACP session cannot use auto.
+    const modes = result.modes?.availableModes;
+    const supportsAuto = Array.isArray(modes) && modes.some(mode => mode?.id === "auto");
+    const modeId = options.permissionMode !== "workspace-write" ? "plan"
+      : !options.autoApprove ? "default" : supportsAuto ? "auto" : "accept-edits";
+    // Full access is selected on the ACP process itself. A set_mode call
+    // here would replace that policy on both new and resumed sessions.
+    if (!(options.fullAccess === true && options.permissionMode === "workspace-write")) {
+      await request("session/set_mode", { sessionId, modeId });
+    }
     if (options.model && options.model !== "default") {
       await request("session/set_model", { sessionId, modelId: options.model });
     }
@@ -193,7 +202,7 @@ function createAgyInputSession(io, options = {}) {
     const allowOnce = once("allow_once");
     const rejectOnce = once("reject_once");
     const tool = { ...tools.get(toolCall?.toolCallId), ...toolCall };
-    const input = typeof tool.rawInput === "string" ? tool.rawInput : JSON.stringify(tool.rawInput, null, 2);
+    const input = previewToolInput(tool.rawInput);
     const locations = Array.isArray(tool.locations) ? tool.locations.flatMap(location =>
       typeof location?.path === "string" ? [location.path] : []) : [];
     const detail = [tool.title, tool.kind, input, ...locations]

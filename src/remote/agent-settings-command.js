@@ -12,7 +12,7 @@ function describe(room, agent) {
   const options = room.providers?.find(p => p.id === agent.id)?.modelOptions || [];
   const efforts = options.find(opt => opt.id === model)?.efforts || [];
   return [
-    `${agent.name} (${agent.id}) · ${model} · ${agent.effort || "default"} · ${t("도구 자동 승인")} ${label(agent.autoApprove)}`,
+    `${agent.name} (${agent.id}) · ${model} · ${agent.effort || "default"} · ${agent.toolApproval === "full" ? t("전체 권한") : t("도구 자동 승인") + " " + label(agent.autoApprove)}`,
     `${t("모델")} — ${["app", "default", ...options.map(opt => opt.id)].join(", ")}`,
     `${t("추론 강도")} — ${["app", "default", ...efforts].join(", ")}`,
   ].join("\n");
@@ -69,7 +69,8 @@ function settingsCommand({ text, room, pcName, device, context, now, apply }) {
         if (!agent.available) throw new Error(t("사용 불가"));
         const code = randomBytes(4).toString("hex");
         context.pendingAutoApprove = { agentId: agent.id, sessionId: room.id, updatedAt: room.updatedAt, code, expires: now + 60_000 };
-        return [header, t`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`,
+        return [header, t`${agent.name}의 도구 자동 승인을 켤까요?`,
+          t("AI가 도구 실행 위험을 판단합니다. CLI가 직접 확인을 요구하는 작업은 승인창이 뜰 수 있습니다."),
           t("60초 안에 다음 명령을 입력해 주세요."), `${prefix} ${ko ? "확인" : "confirm"} ${code}`].join("\n\n");
       }
     } else return invalid();

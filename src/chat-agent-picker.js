@@ -121,6 +121,20 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
     });
     root.append(makeField(uiText("이 스레드에 참여"), enableToggle));
 
+    const groupToggle = document.createElement("input");
+    groupToggle.type = "checkbox";
+    groupToggle.checked = agent.includeInGroup !== false;
+    groupToggle.disabled = !canEdit;
+    groupToggle.title = uiText("그룹 호출에서 제외해도 직접 멘션할 수 있어요.");
+    groupToggle.addEventListener("change", async () => {
+      if (activeSessionId !== sessionId) return;
+      const included = groupToggle.checked;
+      groupToggle.disabled = true;
+      if (!(await configureAgent(agentId, { includeInGroup: included }))) groupToggle.checked = !included;
+      groupToggle.disabled = !canEdit;
+    });
+    root.append(makeField(uiText("그룹 호출에 포함"), groupToggle));
+
     // 모델 선택
     const modelSelect = document.createElement("select");
     const modelOptions = provider.modelOptions || [];
@@ -207,53 +221,30 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
     });
     if (agent.providerId !== "local") root.append(makeField(uiText("추론"), effortSelect));
 
-    const autoApproveToggle = document.createElement("input");
-    autoApproveToggle.type = "checkbox";
-    autoApproveToggle.checked = Boolean(config.autoApprove);
-    const accessHint = document.createElement("p");
-    accessHint.className = "popover-hint";
-    let access;
-    function renderApprovalAccess() {
-      const reason = isRemoteMirror && !access ? uiText("대상 PC의 CodePet을 업데이트해 주세요.")
-        : autoApproveToggle.checked ? ""
-        : !provider.available ? uiText("CLI를 사용할 수 없습니다.")
-        : sessionMeta?.permissionMode !== "workspace-write" ? uiText("워크스페이스 쓰기 권한에서만 사용할 수 있습니다")
-        : isRemoteMirror && !access.canEnableAutoApprove ? uiText("대상 PC의 원격 접속 설정에서 이 기기의 자동 승인 켜기를 허용해 주세요.") : "";
-      autoApproveToggle.disabled = Boolean(reason || storeReadOnly || sessionMeta?.readOnly);
-      autoApproveToggle.title = reason || uiText("이 에이전트가 요청하는 도구 권한을 개별 확인 없이 승인합니다");
-      accessHint.hidden = !isRemoteMirror || !reason;
-      accessHint.textContent = reason;
-    }
-    autoApproveToggle.addEventListener("change", async () => {
-      if (sessionId !== activeSessionId) return;
-      const enabled = autoApproveToggle.checked;
-      if (enabled) {
-        const target = isRemoteMirror ? `${window.chatApi.pcTarget.pcName} · ${sessionMeta.title}\n\n` : "";
-        // The remote PC/thread line goes under the question, not above it.
-        const question = uiText`${agent.name}의 도구 자동 승인을 켤까요?\n명령 실행과 파일 변경이 개별 확인 없이 진행됩니다. 신뢰하는 워크스페이스에서만 사용하세요.`;
-        const [title, ...details] = question.split("\n");
-        const confirmed = await globalThis.codepetDialog.confirm([title, target.trim(), ...details].filter(Boolean).join("\n"),
-          { confirmLabel: uiText("켜기") });
-        if (!confirmed || sessionId !== activeSessionId) { autoApproveToggle.checked = false; return; }
-      }
-      autoApproveToggle.disabled = true;
-      const result = await configureAgent(agentId, {
-        autoApprove: enabled, ...(isRemoteMirror && enabled ? { confirmAutoApprove: true } : {}),
-      });
-      autoApproveToggle.checked = result ? Boolean(result.meta?.agents?.[agentId]?.autoApprove) : !enabled;
-      renderApprovalAccess();
-    });
     if (agent.providerId !== "local") {
-      root.append(makeField(uiText("도구 자동 승인"), autoApproveToggle), accessHint);
-      renderApprovalAccess();
+      const field = makeField(uiText("도구 승인"), document.createElement("select"));
+      const hint = document.createElement("p");
+      hint.className = "popover-hint";
+      function renderApproval(access) {
+        const control = globalThis.codepetToolApproval.create({
+          uiText, agent, permissionMode: sessionMeta?.permissionMode, remote: isRemoteMirror, access, locked: !canEdit,
+          target: isRemoteMirror ? `${window.chatApi.pcTarget.pcName} · ${sessionMeta.title}` : "",
+          askApproval: (message, confirmLabel) => globalThis.codepetDialog.confirm(message, { confirmLabel, danger: true }),
+          save: patch => sessionId === activeSessionId && configureAgent(agentId, patch),
+        });
+        field.lastElementChild.replaceWith(control.select);
+        hint.textContent = control.hint.textContent;
+        hint.hidden = control.hint.hidden;
+      }
+      root.append(field, hint);
+      renderApproval();
       if (isRemoteMirror) {
-        accessHint.hidden = true;
-        window.chatApi.remoteAgentSettings(sessionId).then(settings => {
-          access = settings;
-          renderApprovalAccess();
+        hint.hidden = true;
+        window.chatApi.remoteAgentSettings(sessionId).then(access => {
+          if (sessionId === activeSessionId && field.isConnected) renderApproval(access);
         }).catch(() => {
-          accessHint.textContent = uiText("이 PC에 연결할 수 없어요");
-          accessHint.hidden = false;
+          hint.textContent = uiText("이 PC에 연결할 수 없어요");
+          hint.hidden = false;
         });
       }
     }
@@ -289,8 +280,9 @@ function openAgentPopover(anchor, agentId, { withMention = false } = {}) {
       remove.disabled = Boolean(turnState.current);
       remove.addEventListener("click", async () => {
         const sessionId = activeSessionId;
+        const request = sessionSelectionRequest;
         const result = await call(window.chatApi.agentRemove(sessionId, agentId));
-        if (result && activeSessionId === sessionId) { closePopover(); applyFullState(result); }
+        if (result && request === sessionSelectionRequest && !sessionSelectionPending && activeSessionId === sessionId) { closePopover(); applyFullState(result); }
       });
       root.append(remove);
     }
@@ -387,13 +379,16 @@ async function openAddAgentPopover(anchor) {
     const heading = document.createElement("strong");
     heading.textContent = uiText("에이전트 추가");
     root.append(heading);
-    const accounts = result.accounts.filter((account) => account.kind === "cli"
+    const configs = Object.values(sessionMeta?.agents || {});
+    const presets = (result.presets || []).filter(preset => !configs.some(config => config.presetId === preset.id))
+      .map(preset => ({ ...preset, kind: "preset" }));
+    const accounts = [...presets, ...result.accounts.filter((account) => account.kind === "cli"
       ? !agentById(account.providerId)
-      : !Object.values(sessionMeta?.agents || {}).some((config) => config.profileKey === account.key && config.providerId === (account.providerId || "codex")));
+      : !configs.some((config) => config.profileKey === account.key && config.providerId === (account.providerId || "codex")))];
     if (!accounts.length) {
       const hint = document.createElement("p");
       hint.className = "popover-hint";
-      hint.textContent = uiText("설정 → 에이전트에서 로컬 또는 API 모델을 등록할 수 있어요.");
+      hint.textContent = uiText("설정 → 에이전트에서 프리셋, 로컬 또는 API 모델을 등록할 수 있어요.");
       const settings = document.createElement("button");
       settings.className = "button";
       settings.textContent = uiText("계정 설정 열기");
@@ -403,11 +398,21 @@ async function openAddAgentPopover(anchor) {
         else window.chatApi.openSettings();
       });
       // 계정·모델 등록 화면은 PC에서만 열 수 있습니다.
-      root.append(hint, ...(isRemoteMirror ? [] : [settings]));
+      const manage = document.createElement("button");
+      manage.type = "button";
+      manage.className = "button";
+      manage.textContent = uiText("프리셋 관리");
+      manage.addEventListener("click", () => { closePopover(); window.chatApi.openPetSettings(); });
+      root.append(hint, ...(isRemoteMirror ? [] : [manage, settings]));
       return;
     }
     const select = document.createElement("select");
     for (const [index, account] of accounts.entries()) {
+      if (account.kind === "preset") {
+        select.append(new Option([account.name, "@" + account.mention, account.providerId,
+          uiText("프리셋")].join(" · "), String(index)));
+        continue;
+      }
       if (account.kind === "cli") {
         const provider = providerById(account.providerId);
         select.append(new Option(`${provider?.name || account.label || account.providerId} · ${uiText("기본 CLI")}`, String(index)));
@@ -429,6 +434,32 @@ async function openAddAgentPopover(anchor) {
     const character = chatArtwork.characterSelect("", uiText("기본 캐릭터 사용"), uiText);
     root.append(accountField, makeField(uiText("참가자 이름 (선택)"), name),
       makeField(uiText("프로필과 이모티콘"), character));
+    const presetInfo = document.createElement("p");
+    presetInfo.className = "popover-hint";
+    root.append(presetInfo);
+    let customName = "", customCharacter = "", showingPreset = false;
+    const syncPreset = () => {
+      const account = accounts[Number(select.value)];
+      const isPreset = account?.kind === "preset";
+      if (isPreset && !showingPreset) { customName = name.value; customCharacter = character.value; }
+      if (!isPreset && showingPreset) { name.value = customName; character.value = customCharacter; }
+      showingPreset = isPreset;
+      if (isPreset) { name.value = account.name; character.value = account.character || ""; }
+      name.disabled = character.disabled = isPreset;
+      presetInfo.hidden = !isPreset;
+      presetInfo.textContent = isPreset ? ["@" + account.mention, account.model, effortLabel(account.effort),
+        account.includeInGroup === false ? uiText("직접 멘션만") : uiText("그룹 호출에 포함")].join(" · ") : "";
+    };
+    select.addEventListener("change", syncPreset);
+    syncPreset();
+    if (!isRemoteMirror) {
+      const manage = document.createElement("button");
+      manage.type = "button";
+      manage.className = "button";
+      manage.textContent = uiText("프리셋 관리");
+      manage.addEventListener("click", () => { closePopover(); window.chatApi.openPetSettings(); });
+      root.append(manage);
+    }
     const add = document.createElement("button");
     add.className = "button button-primary";
     add.textContent = uiText("추가");
@@ -436,8 +467,10 @@ async function openAddAgentPopover(anchor) {
       add.disabled = true;
       add.textContent = uiText("모델 확인 중…");
       const account = accounts[Number(select.value)];
-      const added = await call(window.chatApi.agentAdd(sessionId, account.kind === "cli" ? "" : account.key, name.value, account.providerId || "codex", character.value));
-      if (added && activeSessionId === sessionId) { closePopover(); applyFullState(added); }
+      const request = sessionSelectionRequest;
+      const added = await call(window.chatApi.agentAdd(sessionId, account.kind === "cli" || account.kind === "preset" ? "" : account.key,
+        name.value, account.providerId || "codex", character.value, account.kind === "preset" ? account.id : undefined));
+      if (added && request === sessionSelectionRequest && !sessionSelectionPending && activeSessionId === sessionId) { closePopover(); applyFullState(added); }
       add.disabled = false;
       add.textContent = uiText("추가");
     });

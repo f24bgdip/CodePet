@@ -49,11 +49,64 @@ test("live invocation preserves runtime overrides, model, sandbox and images", (
     "--sandbox", "workspace-write", "--cd", "/project", "--image", "/picture.png", "resume", "session", "-"], "/chat");
   assert.deepEqual(args.thread, { cwd: "/project", model: "gpt-test", sandbox: "workspace-write" });
   assert.equal(liveInvocation(["exec", "--sandbox", "read-only"], "/chat").thread.approvalPolicy, "never");
-  assert.equal(liveInvocation(["exec", "--dangerously-bypass-approvals-and-sandbox"], "/chat").thread.approvalPolicy, "never");
+  assert.throws(() => liveInvocation(["exec", "--dangerously-bypass-approvals-and-sandbox"], "/chat"));
+  assert.throws(() => liveInvocation(["exec", "--sandbox", "danger-full-access"], "/chat"));
   assert.equal(args.resumeId, "session");
   assert.deepEqual(args.input, [{ type: "localImage", path: "/picture.png" }]);
   assert.deepEqual(args.serverArgv, ["app-server", "--stdio", "-c", "model_reasoning_effort=medium", "-c", 'service_tier="fast"']);
   assert.throws(() => liveInvocation(["exec", "--unknown"], "/chat"), /지원하지 않는 인자/);
+});
+
+test("Codex uses native auto-review for new and resumed threads and still relays residual prompts", async () => {
+  for (const resume of [false, true]) {
+    const fake = startServer();
+    const run = runCodexLive({ commandPath: "codex", autoApprove: true, cwd: "/project",
+      argv: ["exec", "--sandbox", "workspace-write", ...(resume ? ["resume", "saved-thread", "-"] : [])],
+      spawnProcess: () => fake.child, onCommandApproval: () => false });
+    await ready(run);
+    const request = fake.requests.find(message => message.method === (resume ? "thread/resume" : "thread/start"));
+    assert.equal(request.params.sandbox, "workspace-write");
+    assert.equal(request.params.approvalPolicy, "on-request");
+    assert.equal(request.params.approvalsReviewer, "auto_review");
+    fake.send(commandRequest(60));
+    await flush();
+    assert.deepEqual(fake.requests.find(m => m.id === 60).result, { decision: "decline" });
+    run.cancel();
+    await run.promise;
+  }
+});
+
+test("Codex full access needs explicit consent and carries never on start and resume", async () => {
+  for (const resume of [false, true]) {
+    const fake = startServer();
+    const run = runCodexLive({ commandPath: "codex", fullAccess: true, cwd: "/project",
+      argv: ["exec", "--sandbox", "danger-full-access", ...(resume ? ["resume", "saved-thread", "-"] : [])],
+      spawnProcess: () => fake.child });
+    await ready(run);
+    const request = fake.requests.find(m => m.method === (resume ? "thread/resume" : "thread/start"));
+    assert.equal(request.params.sandbox, "danger-full-access");
+    assert.equal(request.params.approvalPolicy, "never");
+    assert.equal(request.params.approvalsReviewer, undefined);
+    assert.ok(!fake.requests.some(m => m.params?.ephemeral));
+    run.cancel();
+    await run.promise;
+  }
+});
+
+test("a server that restores wider sandbox access cannot start a turn", async () => {
+  for (const [requested, restored] of [["workspace-write", "dangerFullAccess"], ["read-only", "workspaceWrite"]]) {
+    const fake = server(({ id, method }, send) => {
+      if (method === "initialize") send({ id, result: {} });
+      if (method === "thread/resume") send({ id, result: { thread: { id: "saved" }, sandbox: { type: restored } } });
+      if (method === "turn/start") send({ id, error: { message: "turn should not have started" } });
+    });
+    const run = runCodexLive({ commandPath: "codex", argv: ["exec", "--sandbox", requested, "resume", "saved", "-"],
+      autoApprove: requested === "workspace-write", spawnProcess: () => fake.child });
+    const result = await run.promise;
+    assert.equal(result.ok, false);
+    assert.equal(result.liveUnavailable, undefined);
+    assert.ok(!fake.requests.some(message => message.method === "turn/start"));
+  }
 });
 
 const commandRequest = (id, params = {}) => ({ id, method: "item/commandExecution/requestApproval", params: {
@@ -62,6 +115,110 @@ const commandRequest = (id, params = {}) => ({ id, method: "item/commandExecutio
   availableDecisions: ["accept", "decline"], ...params,
 } });
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+const approvalParams = { threadId: "01911111-1111-7111-8111-111111111111", turnId: "turn-one", itemId: "patch" };
+const fileRequest = (id, extra = {}) => ({ id, method: "item/fileChange/requestApproval",
+  params: { ...approvalParams, reason: "edit the report", ...extra } });
+const permissionRequest = (id, permissions, extra = {}) => ({ id, method: "item/permissions/requestApproval",
+  params: { ...approvalParams, cwd: "/project", reason: "read configuration", permissions, ...extra } });
+const fileStarted = { method: "item/started", params: { ...approvalParams, item: { type: "fileChange", id: "patch",
+  changes: [{ path: "/outside/file.txt", kind: { type: "update", move_path: "/outside/new.txt" }, diff: "private source" },
+    { path: "/another/file.txt", kind: { type: "delete" }, diff: "private source" }] } } };
+
+test("Codex shows matching file changes and grants only the requested permissions for this turn", async () => {
+  const fake = startServer();
+  const prompts = [];
+  const run = runCodexLive({ commandPath: "codex", argv: ["exec", "--sandbox", "workspace-write"],
+    spawnProcess: () => fake.child, onCommandApproval: (approval, signal) =>
+      new Promise(resolve => prompts.push({ approval, resolve, signal })) });
+  await ready(run);
+  fake.send(fileStarted);
+  fake.send(fileRequest(71));
+  fake.send(fileRequest(71));
+  const permissions = { fileSystem: { read: ["/config/file"], write: null }, network: { enabled: true } };
+  fake.send(permissionRequest(72, permissions));
+  await flush();
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts[0].approval.retryScope, "tool");
+  for (const text of ["/outside/file.txt", "/outside/new.txt", "/another/file.txt", "delete", "edit the report"]) {
+    assert.ok(prompts[0].approval.detail.includes(text), text);
+  }
+  assert.doesNotMatch(prompts[0].approval.detail, /private source/);
+  assert.equal(prompts[1].approval.retryScope, "permissions");
+  assert.match(prompts[1].approval.detail, /\/config\/file/);
+  assert.match(prompts[1].approval.detail, /network/);
+  assert.match(prompts[1].approval.detail, /read configuration/);
+  prompts[1].resolve(true);
+  prompts[0].resolve(true);
+  await flush();
+  assert.deepEqual(fake.requests.find(message => message.id === 71).result, { decision: "accept" });
+  assert.deepEqual(fake.requests.find(message => message.id === 72).result, { permissions, scope: "turn" });
+  fake.send(permissionRequest(73, permissions));
+  prompts[2].resolve(false);
+  await flush();
+  assert.deepEqual(fake.requests.find(message => message.id === 73).result, { permissions: {}, scope: "turn" });
+  fake.send({ method: "turn/completed", params: { turn: { status: "completed" } } });
+  assert.equal((await run.promise).ok, true);
+});
+
+test("Codex denies unscoped, stale and session-wide requests and dismisses resolved prompts", async () => {
+  const fake = startServer();
+  const prompts = [];
+  const run = runCodexLive({ commandPath: "codex", argv: ["exec", "--sandbox", "workspace-write"],
+    spawnProcess: () => fake.child, onCommandApproval: (_, signal) => new Promise(resolve => prompts.push({ signal, resolve })) });
+  await ready(run);
+  const permissions = { network: { enabled: true } };
+  fake.send(fileStarted);
+  fake.send(fileRequest(80, { grantRoot: "/project" }));
+  fake.send(fileRequest(81, { itemId: "unknown" }));
+  fake.send(fileRequest(82, { turnId: "stale" }));
+  fake.send(permissionRequest(83, permissions, { threadId: "foreign" }));
+  fake.send(permissionRequest(84, { unexpected: { write: ["*"] } }));
+  fake.send(permissionRequest(85, {}));
+  fake.send(permissionRequest(86, permissions, { turnId: "stale" }));
+  await flush();
+  assert.equal(prompts.length, 0);
+  for (const id of [80, 81, 82]) assert.deepEqual(fake.requests.find(m => m.id === id).result, { decision: "decline" });
+  for (const id of [83, 84, 85, 86]) assert.deepEqual(fake.requests.find(m => m.id === id).result, { permissions: {}, scope: "turn" });
+  fake.send(permissionRequest(87, permissions));
+  fake.send({ method: "serverRequest/resolved", params: { requestId: 87 } });
+  fake.send(fileRequest(88));
+  fake.send({ method: "item/completed", params: fileStarted.params });
+  fake.send(fileRequest(89));
+  await flush();
+  assert.equal(prompts.length, 2);
+  assert.equal(prompts[0].signal.aborted, true);
+  assert.equal(prompts[1].signal.aborted, true);
+  for (const prompt of prompts) prompt.resolve(true);
+  await flush();
+  assert.ok(!fake.requests.some(message => [87, 88].includes(message.id)));
+  assert.deepEqual(fake.requests.find(message => message.id === 89).result, { decision: "decline" });
+  run.cancel();
+  await run.promise;
+});
+
+test("a changed patch dismisses the old decision and requires approval for the new targets", async () => {
+  const fake = startServer();
+  const prompts = [];
+  const run = runCodexLive({ commandPath: "codex", argv: ["exec", "--sandbox", "workspace-write"],
+    spawnProcess: () => fake.child, onCommandApproval: (approval, signal) =>
+      new Promise(resolve => prompts.push({ approval, signal, resolve })) });
+  await ready(run);
+  fake.send(fileStarted);
+  fake.send(fileRequest(90));
+  fake.send({ method: "item/fileChange/patchUpdated", params: { ...approvalParams,
+    changes: [{ path: "/outside/different.txt", kind: { type: "add" } }] } });
+  fake.send(fileRequest(91));
+  assert.equal(prompts[0].signal.aborted, true);
+  assert.match(prompts[1].approval.detail, /different\.txt/);
+  assert.doesNotMatch(prompts[1].approval.detail, /file\.txt/);
+  for (const prompt of prompts) prompt.resolve(true);
+  await flush();
+  assert.deepEqual(fake.requests.filter(m => m.id === 90).map(m => m.result), [{ decision: "decline" }]);
+  assert.deepEqual(fake.requests.find(m => m.id === 91).result, { decision: "accept" });
+  run.cancel();
+  await run.promise;
+});
 
 test("live token usage reports the last context sample and ignores a missing window", async () => {
   const fake = startServer();
@@ -311,6 +468,77 @@ test("successful completion closes stdin and allows rollout flushing before exit
     assert.equal((await run.promise).text, "answer");
     assert.equal(fs.readFileSync(marker, "utf8"), "flushed");
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("exit drains the last Codex event without a newline even when another process holds the pipes", { timeout: 4000 }, async () => {
+  const fake = startServer();
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  await ready(run);
+  fake.send({ method: "item/completed", params: { item: { type: "agentMessage", text: "끝" } } });
+  fake.child.exitCode = 0;
+  fake.child.emit("exit", 0);
+  // Output may arrive after exit, before either stream closes.
+  fake.child.stdout.write(JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } }));
+  const result = await run.promise;
+  assert.equal(result.ok, true);
+  assert.equal(result.text, "끝");
+  assert.equal(fake.child.stdout.destroyed, true);
+  assert.equal(fake.child.stderr.destroyed, true);
+  fake.child.emit("close", 0);
+});
+
+test("a normal close flushes a final Codex event without its newline", async () => {
+  const fake = startServer();
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  await ready(run);
+  fake.send({ method: "item/completed", params: { item: { type: "agentMessage", text: "answer" } } });
+  fake.child.stdout.write(JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } }));
+  fake.child.emit("close", 0);
+  assert.deepEqual(await run.promise, { ok: true, exitCode: 0, status: "completed", text: "answer" });
+});
+
+test("an unconfirmed server shutdown preserves the completed answer and releases both pipes", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const fake = startServer();
+  fake.child.pid = Number.MAX_SAFE_INTEGER;
+  const signals = [];
+  fake.child.kill = signal => { signals.push(signal); return false; };
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child });
+  await ready(run);
+  fake.send({ method: "item/completed", params: { item: { type: "agentMessage", text: "saved" } } });
+  fake.child.stdout.end(JSON.stringify({ method: "turn/completed", params: { turn: { status: "completed" } } }));
+  await flush();
+  assert.equal(fake.child.stdin.writableEnded, true);
+  assert.deepEqual(signals, []);
+  t.mock.timers.tick(1000);
+  await flush();
+  assert.deepEqual(signals, ["SIGKILL"]);
+  t.mock.timers.tick(1000);
+  const result = await run.promise;
+  assert.equal(result.terminationFailed, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.status, "completed");
+  assert.equal(result.text, "saved");
+  assert.equal(fake.child.stderr.destroyed, true);
+});
+
+test("stop interrupts graceful shutdown without waiting for inherited pipes or killing the group", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const fake = startServer();
+  fake.child.pid = Number.MAX_SAFE_INTEGER;
+  let stopped = 0;
+  fake.child.kill = () => { fake.child.emit("exit", null, "SIGKILL"); return true; };
+  const run = runCodexLive({ commandPath: "codex", spawnProcess: () => fake.child, onCancel: () => { stopped++; } });
+  await ready(run);
+  fake.send({ method: "turn/completed", params: { turn: { status: "completed" } } });
+  run.cancel();
+  run.cancel();
+  const result = await run.promise;
+  assert.equal(stopped, 1);
+  assert.equal(result.cancelled, true);
+  assert.equal(result.terminationFailed, undefined);
+  assert.equal(fake.child.stdout.destroyed, true);
+  assert.equal(fake.child.stderr.destroyed, true);
 });
 
 test("Codex commentary arrives once before the tool and is distinct from the final answer", async () => {

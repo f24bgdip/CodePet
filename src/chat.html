@@ -339,7 +339,7 @@
                   class="icon-button agent-add-btn"
                   id="btn-add-agent"
                   type="button"
-                  title="참가자 추가 (CLI·로컬·API 모델)"
+                  title="참가자 추가 (CLI·프리셋·로컬·API 모델)"
                   aria-label="참가자 추가"
                 >
                   <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -528,10 +528,10 @@
         <h2 id="approval-title">도구 실행 권한 요청</h2>
         <p id="approval-summary"></p>
         <pre id="approval-detail"></pre>
-        <p class="approval-warning" id="approval-warning">현재 CLI headless 실행에서는 개별 명령만 승인할 수 없어, 승인하면 이 턴 전체를 자동 승인 모드로 다시 실행합니다.</p>
+        <p class="approval-warning" id="approval-warning" hidden>이전 버전의 호스트에서는 이 턴 전체가 제한 없이 다시 실행될 수 있습니다.</p>
         <div class="approval-actions">
           <button class="button" id="approval-deny" type="button">거부</button>
-          <button class="button button-primary" id="approval-approve" type="button">이 턴 승인 후 다시 실행</button>
+          <button class="button button-primary" id="approval-approve" type="button">승인</button>
         </div>
       </section>
     </div>
@@ -569,6 +569,7 @@
     <script src="./chat-diff-lines.js"></script>
     <script src="./chat-clipboard.js"></script>
     <script src="./sprite-layout.js"></script>
+    <script src="./tool-approval-select.js"></script>
     <script src="./chat-model-labels.js"></script>
     <script src="./chat-artwork.js"></script>
     <script src="./appearance-settings.js"></script>

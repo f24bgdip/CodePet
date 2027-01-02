@@ -16,6 +16,10 @@ window.chatApi.onMaximizedState?.((isMaximized) => {
 
 // --- 상태 적용 ---
 function applyFullState(full) {
+  const nextSessionId = Object.hasOwn(full, "activeSessionId") ? full.activeSessionId : activeSessionId;
+  // Never mix a session's messages/attachments with another session's draft.
+  if (full.session?.meta?.id && full.session.meta.id !== nextSessionId) return false;
+  if (nextSessionId && nextSessionId !== activeSessionId && full.session?.meta?.id !== nextSessionId) return false;
   if (full.workspaceNotice) flashNotice(full.workspaceNotice, true);
   if (Object.hasOwn(full, "providersLoading")) providersLoading = full.providersLoading;
   if (full.appearance) applyAppearance(full.appearance);
@@ -32,15 +36,25 @@ function applyFullState(full) {
     newSessionButton.disabled = storeReadOnly;
     newProjectButton.disabled = storeReadOnly;
   }
-  if (Object.hasOwn(full, "activeSessionId")) activeSessionId = full.activeSessionId;
+  const changedSession = previousSessionId !== nextSessionId;
+  if (changedSession) {
+    saveComposerDraft(previousSessionId);
+    saveSessionSidePanel(previousSessionId);
+    // Selection suspends the outgoing host browser; a renderer teardown
+    // is not an explicit user close. Terminal processes still stop on switch.
+    setSidePanelOpen(false, { deactivate: false });
+  }
+  activeSessionId = nextSessionId;
+  if (full.sessions) {
+    pruneComposerDrafts(sessions);
+    pruneSessionSidePanels(sessions);
+  }
   if (previousSessionId !== activeSessionId) workReview.close();
   if (previousSessionId !== activeSessionId) window.chatCompetition?.close();
   if (previousSessionId !== activeSessionId) {
     roomState.reset();
-    closeMentionPopup();
-    pickedSkills.clear();
+    restoreComposerDraft(activeSessionId);
   }
-  if (previousSessionId !== activeSessionId) setSidePanelOpen(false);
   if (previousSessionId !== activeSessionId) chatImages.close();
   if (previousSessionId !== activeSessionId) clearPendingReply();
   if (previousSessionId !== activeSessionId) resetSessionSearchState();
@@ -59,6 +73,7 @@ function applyFullState(full) {
     historyScrollTop = chatScroll.scrollTop;
   } else if (Object.hasOwn(full, "activeSessionId") && !full.activeSessionId) {
     sessionMeta = null;
+    pendingAttachments = [];
     agents = [];
     turnState = normalizeTurnState(null);
     renderEmptyThread();
@@ -80,6 +95,8 @@ function applyFullState(full) {
   renderTurnQueue();
   renderPendingAttachments();
   remoteMirrorUi?.reapply();
+  if (changedSession) restoreSessionSidePanel(activeSessionId);
+  return true;
 }
 
 // --- 이벤트 구독 ---
@@ -195,8 +212,11 @@ function showNextApproval() {
   approvalSummary.textContent = `${agent?.name || activeApproval.agentId}: ${activeApproval.summary}`;
   approvalDetail.textContent = activeApproval.detail || uiText("세부 정보가 없습니다.");
   const scope = activeApproval.retryScope;
-  document.getElementById("approval-warning").hidden = scope === "command" || scope === "tool";
+  // An older remote host can still send a turn-wide approval request.
+  document.getElementById("approval-warning").hidden = ["command", "tool", "permissions", "retry"].includes(scope);
   approvalApprove.textContent = scope === "command" ? uiText("이 명령만 승인")
+    : scope === "permissions" ? uiText("이번 턴에만 허용")
+    : scope === "retry" ? uiText("같은 권한으로 재시도")
     : scope === "tool" ? uiText("이 작업만 승인") : uiText("이 턴 승인 후 다시 실행");
   approvalBackdrop.hidden = false;
 }
@@ -227,9 +247,11 @@ window.chatApi.onApprovalResolved(({ sessionId, approvalId }) => {
 window.chatApi.onAppearance?.(applyAppearance);
 window.chatApi.onLocalLinkError?.((error) => flashNotice(error));
 window.chatApi.onRemoteResync?.(async () => {
-  const sessionId = activeSessionId;
-  const full = await call(window.chatApi.state({ backgroundProviders: true }));
-  if (full && sessionId === activeSessionId) applyFullState(full);
+  if (sessionSelectionPending) return;
+  await queueSessionNavigation(async () => {
+    const full = await call(window.chatApi.state({ backgroundProviders: true }));
+    if (full) applyFullState(full);
+  });
 });
 
 // --- 초기화 ---
@@ -383,10 +405,12 @@ if (chatFindButton && chatFindBar && chatFindInput) {
 }
 
 (async () => {
-  const full = await call(window.chatApi.state({ backgroundProviders: true }));
-  if (full) {
-    applyFullState(full);
-    if (!isRemoteMirror && !providersLoading && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
-  }
+  await queueSessionNavigation(async () => {
+    const full = await call(window.chatApi.state({ backgroundProviders: true }));
+    if (full) {
+      applyFullState(full);
+      if (!isRemoteMirror && !providersLoading && localStorage.getItem(DOCTOR_SEEN_KEY) !== "true") openDoctor({ firstRun: true });
+    }
+  });
   composerInput.focus();
 })();

@@ -131,7 +131,7 @@ function createChatState({
 
     let workspaceNotice;
     if (services.store && !services.store.readOnly && services.store.listSessions().length === 0) {
-      const meta = createThread({}, { local: !context });
+      const meta = createThread({}, context);
       workspaceNotice = setInitialIndependentWorkspace(meta.id, context);
     }
     const activeSessionId = getActiveSessionId(context);

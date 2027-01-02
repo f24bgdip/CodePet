@@ -1,3 +1,5 @@
+const { normalizeGeneralSettings } = require("../appearance-settings");
+const { roomApproval } = require("./tool-approval");
 const { t: uiText } = require("../ui-i18n");
 const { methods: desktopChatMethods } = require("../remote/desktop-chat-contract");
 const { toPublicProviders } = require("../providers/provider-capabilities");
@@ -15,6 +17,7 @@ function createChatRemoteApi({
 }) {
   // 폰 원격 창구가 쓰는 채팅 기능입니다. 데스크톱 IPC와 같은 검사를 거칩니다.
   function remoteApi() {
+    const defaultToolApproval = () => normalizeGeneralSettings(options.getGeneralSettings?.()).defaultToolApproval;
     const agentName = (sessionId, agentId) =>
       rooms.get(sessionId)?.findAgent(agentId)?.name || services.store?.readMeta(sessionId)?.agents?.[agentId]?.name || null;
     const roomAgents = (sessionId, meta) => {
@@ -24,14 +27,18 @@ function createChatRemoteApi({
       return agents.filter(agent => !agent.hidden).map(agent => ({
         id: agent.id, name: agent.name, mention: agentMention(agent), providerId: agent.providerId || agent.id, isMain: !!agent.isMain,
         ...(meta?.agents?.[agent.id]?.profileKey ? { profileKey: meta.agents[agent.id].profileKey } : {}),
+        ...(meta?.agents?.[agent.id]?.presetId ? { presetId: meta.agents[agent.id].presetId } : {}),
         characterOverride: meta?.agents?.[agent.id]?.character || "",
         character: characterFor(agent.providerId || agent.id, localDefault, agent.character),
         enabled: agent.enabled !== false, available: Boolean(agent.available),
+        includeInGroup: agent.includeInGroup !== false,
         model: agent.model || "default", effort: agent.effort || "default",
         defaultModel: agent.defaultModel || "default", defaultEffort: agent.defaultEffort || "default",
         modelOverride: meta?.agents?.[agent.id]?.model || "", effortOverride: meta?.agents?.[agent.id]?.effort || "",
         fastModeSupported: Boolean(agent.fastModeSupported), fastMode: Boolean(agent.fastMode),
         autoApprove: Boolean(agent.autoApprove),
+        ...(agent.toolApprovalChoice && { toolApprovalChoice: agent.toolApprovalChoice,
+          defaultToolApproval: agent.defaultToolApproval, toolApproval: agent.toolApproval }),
       }));
     };
     const roomView = (session, projects, { withAgents = true } = {}) => {
@@ -66,9 +73,10 @@ function createChatRemoteApi({
         return handler(undefined, args, context);
       },
       hasRoom: (sessionId) => Boolean(ensureStore() && typeof sessionId === "string" && services.store.hasSession(sessionId)),
-      wouldResumeAutoApproval: sessionId => {
+      defaultToolApproval,
+      approvalOnWrite: sessionId => {
         const meta = services.store.readMeta(sessionId);
-        return meta?.permissionMode !== "workspace-write" && Object.values(meta?.agents || {}).some(agent => agent?.autoApprove);
+        return meta?.permissionMode === "workspace-write" ? "manual" : roomApproval(meta, defaultToolApproval());
       },
       activeAgents: () => [...rooms].flatMap(([sessionId, room]) => {
         const { typing } = room.state();
@@ -95,11 +103,11 @@ function createChatRemoteApi({
         return { ...view, providers };
       },
       listProjects: () => (ensureStore() ? services.store.listProjects().map(project => ({ id: project.id, name: project.name, workspace: project.path || null })) : []),
-      createRoom: async ({ projectId = null, title } = {}) => {
+      createRoom: async ({ projectId = null, title } = {}, context) => {
         requireWritableStore();
         if (projectId != null && !services.store.listProjects().some(project => project.id === projectId)) throw new Error(uiText("프로젝트를 찾을 수 없습니다."));
-        const meta = createThread({ projectId, title: typeof title === "string" ? title : undefined });
-        if (projectId != null) await setInitialProjectWorkspace(meta.id, projectId);
+        const meta = createThread({ projectId, title: typeof title === "string" ? title : undefined }, context);
+        if (projectId != null) await setInitialProjectWorkspace(meta.id, projectId, context);
         refreshProvidersInBackground();
         notifySessions();
         const session = services.store.listSessions().find(entry => entry.id === meta.id);
@@ -118,7 +126,8 @@ function createChatRemoteApi({
         }
         if (typeof patch.agentId === "string") {
           changes.agents = configuredAgents(meta, patch.agentId, {
-            enabled: patch.enabled, model: patch.model, autoApprove: patch.autoApprove,
+            enabled: patch.enabled, includeInGroup: patch.includeInGroup, model: patch.model, autoApprove: patch.autoApprove,
+            toolApproval: patch.toolApproval, confirmToolApproval: patch.confirmToolApproval,
             effort: patch.effort ?? (patch.model !== undefined ? "" : undefined),
           });
         }

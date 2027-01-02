@@ -94,7 +94,7 @@ test("chat:sessions:set-project assigns, moves, and clears a non-empty inactive 
   const thread = h.store.createSession({
     projectId: null,
     permissionMode: "chat",
-    pendingToolAutoApprove: true,
+    inheritToolApproval: true,
     agents: { a: { providerId: "codex" } },
   });
   h.store.appendEvent(thread.id, { kind: "message", message: { id: "m1", ts: 10, authorType: "user", author: "user", text: "hello" } });
@@ -109,7 +109,7 @@ test("chat:sessions:set-project assigns, moves, and clears a non-empty inactive 
   assert.equal(assigned.meta.folderId, null);
   assert.equal(assigned.meta.worktree ?? null, null);
   assert.equal(assigned.meta.permissionMode, "chat");
-  assert.equal(assigned.meta.pendingToolAutoApprove, true);
+  assert.equal(assigned.meta.inheritToolApproval, true);
   assert.equal(assigned.meta.agents.a.autoApprove, undefined);
   assert.equal(assigned.meta.updatedAt, initialUpdatedAt);
   assert.equal(h.broadcasts.at(-1)?.channel, "chat:sessions-changed");

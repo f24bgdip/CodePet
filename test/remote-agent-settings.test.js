@@ -6,6 +6,30 @@ const { RemoteAuth } = require("../src/remote/remote-auth");
 const { settingsCommand } = require("../src/remote/agent-settings-command");
 const { remoteSettingsFixture } = require("./helpers/remote-settings");
 
+test("an existing phone with the old approval switch can choose full access without pairing again", async t => {
+  const { root, pair, store, sessionId } = await remoteSettingsFixture(t);
+  const phone = await pair("Phone");
+  const dir = path.join(root, "remote");
+  const file = path.join(dir, "devices.json");
+  const disk = JSON.parse(fs.readFileSync(file, "utf8"));
+  Object.assign(disk.devices[0], { canEnableAutoApprove: true, canManageHost: true });
+  delete disk.devices[0].canEnableFullAccess;
+  fs.writeFileSync(file, JSON.stringify(disk));
+  const auth = new RemoteAuth({ dir });
+  assert.equal(auth.authenticate(phone.token).canEnableFullAccess, true);
+  assert.equal(auth.listDevices()[0].canEnableFullAccess, true);
+  assert.equal(store.readMeta(sessionId).agents.codex.toolApproval, undefined);
+  assert.equal(auth.setToolApprovalAccess(phone.deviceId, "auto"), true);
+  const reloaded = new RemoteAuth({ dir });
+  assert.equal(reloaded.authenticate(phone.token).canEnableFullAccess, false);
+  const repaired = reloaded.pair(reloaded.startPairing().code, "Phone", { previousToken: phone.token });
+  assert.equal(reloaded.authenticate(phone.token), null);
+  assert.equal(reloaded.authenticate(repaired.token).canEnableFullAccess, false);
+  assert.equal(reloaded.authenticate(repaired.token).canEnableAutoApprove, true);
+  assert.equal(reloaded.revoke(repaired.deviceId), true);
+  assert.equal(reloaded.authenticate(repaired.token), null);
+});
+
 test("paired mobile client manages the host roster, identities and main agent through the shared contract", async t => {
   const { createRemoteClient } = require("../src/remote-web/protocol-client");
   const { pair, sessionId, local, store } = await remoteSettingsFixture(t, { participants: true });
@@ -123,7 +147,9 @@ test("phone selects per-model reasoning, respects defaults, rejects partial upda
   const phone = await pair("Phone");
   await ipc("sessions:select", { sessionId });
   const first = await phone.room();
-  assert.equal(first.agentSettings.canEnableAutoApprove, false);
+  assert.equal(first.agentSettings.canEnableAutoApprove, true);
+  assert.equal(first.agentSettings.canEnableFullAccess, true);
+  assert.equal(first.agentSettings.workspaceAutoApprove, true);
   assert.deepEqual(first.room.providers[0].efforts, ["low", "high"]);
   assert.equal(first.room.providers[0].modelOptions[2].efforts[0], "medium");
   const agent = response => response.room.agents.find(item => item.id === "codex");
@@ -150,7 +176,7 @@ test("phone selects per-model reasoning, respects defaults, rejects partial upda
   assert.ok(events.some(([name, data]) => name === "chat:agents" && data.agentSettings?.codex?.model === "other"));
 });
 
-test("auto-approval needs local per-device consent and a distinct confirmation on both remote transports", async t => {
+test("explicit device limits and confirmation are respected on both remote transports", async t => {
   const { pair, ipc, store, sessionId, root } = await remoteSettingsFixture(t);
   const phone = await pair("Phone");
   const pc = await pair("Peer");
@@ -159,6 +185,8 @@ test("auto-approval needs local per-device consent and a distinct confirmation o
   const configure = (device, patch) => device.invoke("agentConfigure", { sessionId, agentId, patch });
   assert.equal((await ipc("remote:setAutoApproveAccess", { deviceId: phone.deviceId, enabled: true }, {})).ok, false);
   assert.equal((await phone.grant("true")).ok, false);
+  await phone.grant(false);
+  await pc.grant(false);
   assert.equal((await phone.patch({ agentId, ...enable })).status, 403);
   assert.equal((await configure(pc, enable)).status, 403);
   assert.equal((await phone.grant(true)).ok, true);
@@ -190,6 +218,47 @@ test("auto-approval needs local per-device consent and a distinct confirmation o
   assert.equal((await configure(phone, enable)).status, 403);
   assert.equal((await phone.patch({ agentId, ...enable })).status, 403);
   assert.equal(store.readMeta(sessionId).agents.codex.autoApprove, false);
+});
+
+test("paired phones can choose full access directly and explicit limits still apply to defaults and reactivation", async t => {
+  const general = { defaultToolApproval: "full" };
+  const { pair, ipc, store, sessionId } = await remoteSettingsFixture(t, { general });
+  const phone = await pair("Phone");
+  const peer = await pair("Peer");
+  const agentId = "codex";
+  const grant = mode => ipc("remote:setToolApprovalAccess", { deviceId: phone.deviceId, mode });
+  const configure = (client, patch) => client.invoke("agentConfigure", { sessionId, agentId, patch });
+  const full = { toolApproval: "full", confirmToolApproval: "full" };
+  const inherit = { ...full, toolApproval: "default" };
+  assert.equal((await phone.room()).agentSettings.canEnableFullAccess, true);
+  assert.equal((await phone.room()).room.agents[0].toolApproval, "manual");
+  assert.equal((await phone.patch({ agentId, toolApproval: "full" })).status, 400);
+  assert.equal((await phone.patch({ agentId, ...full })).room.agents[0].toolApproval, "full");
+  assert.equal((await configure(phone, inherit)).ok, true);
+  assert.equal((await configure(phone, { toolApproval: "manual" })).ok, true);
+  await peer.grant(false);
+  assert.equal((await grant("wrong")).ok, false);
+  assert.equal((await phone.grant(true)).ok, true);
+  assert.equal((await phone.room()).agentSettings.canEnableFullAccess, false);
+  assert.equal((await phone.patch({ agentId, ...full })).status, 403);
+  assert.equal((await configure(phone, inherit)).status, 403);
+  assert.equal((await configure(phone, { toolApproval: "default", confirmToolApproval: "auto" })).status, 400);
+  assert.equal((await phone.invoke("setToolApprovalAccess", { mode: "full" })).status, 403);
+  assert.equal((await grant("full")).ok, true);
+  assert.equal((await phone.room()).agentSettings.canEnableFullAccess, true);
+  assert.equal((await phone.patch({ agentId, toolApproval: "full" })).status, 400);
+  assert.equal((await phone.patch({ agentId, ...full, enabled: false })).status, 400);
+  assert.equal((await phone.patch({ agentId, ...full })).room.agents[0].toolApproval, "full");
+  assert.equal((await configure(phone, inherit)).ok, true);
+  assert.equal(store.readMeta(sessionId).agents.codex.toolApproval, "default");
+  assert.equal((await configure(peer, full)).status, 403);
+  await phone.patch({ permissionMode: "workspace-read" });
+  assert.equal((await peer.patch({ permissionMode: "workspace-write" })).status, 403);
+  assert.equal((await phone.patch({ permissionMode: "workspace-write" })).status, 200);
+  assert.equal((await grant("auto")).ok, true);
+  assert.equal((await configure(phone, full)).status, 403);
+  assert.equal((await configure(phone, { toolApproval: "manual" })).ok, true);
+  assert.equal((await phone.room()).room.agents[0].toolApproval, "manual");
 });
 
 test("a mirrored PC changes Fast mode only on its own selected thread", async t => {
@@ -240,6 +309,7 @@ test("installed Android clients can configure the room without sending settings 
   assert.equal((await phone.send("/원격설정 고속 끄기", { attachmentIds: ["file"] })).status, 400);
   assert.equal((await phone.send("/원격설정 고속 끄기\n추가 문장")).status, 400);
   const enable = "/원격설정 짚 자동승인 켜기";
+  await phone.grant(false);
   assert.equal((await phone.send(enable)).status, 409);
   await phone.grant(true);
   await second.grant(true);
@@ -261,4 +331,37 @@ test("installed Android clients can configure the room without sending settings 
   assert.equal((await phone.send("/remote-settings codex auto off")).status, 200);
   assert.equal(store.readMeta(sessionId).agents.codex.autoApprove, false);
   assert.equal(store.readMessagesPage(sessionId).messages.length, 0);
+});
+
+test("paired phone adds saved CLI presets without permission escalation and edits group participation", async t => {
+  const { createRemoteClient } = require("../src/remote-web/protocol-client");
+  const id = "10000000-0000-4000-8000-000000000001";
+  const presets = { [id]: { providerId: "codex", name: "Reviewer", mention: "review", model: "reason",
+    effort: "high", character: "claude", includeInGroup: false, profileKey: "must-not-leak", toolApproval: "full" } };
+  const { pair, sessionId, store } = await remoteSettingsFixture(t, { participants: true, presets,
+    general: { defaultPermissionMode: "workspace-write", defaultToolApproval: "full" } });
+  const device = await pair("Phone");
+  await device.grant(false);
+  const phone = createRemoteClient(device);
+  const call = (method, args = {}) => phone.invoke(method, { sessionId, ...args });
+  await call("sessionsSelect");
+  const list = await call("accountsList");
+  assert.equal(list.presets[0].id, id);
+  assert.doesNotMatch(JSON.stringify(list.presets), /must-not-leak|toolApproval/);
+  await call("agentAdd", { profileKey: "", providerId: "codex", presetId: id });
+  const agents = async () => (await phone.getRoom(sessionId)).room.agents;
+  const agent = (await agents()).find(a => a.presetId === id);
+  assert.equal(agent.id, "codex-2");
+  assert.equal(agent.mention, "review");
+  assert.equal(agent.includeInGroup, false);
+  assert.equal(agent.model, "reason");
+  assert.equal(agent.effort, "high");
+  assert.equal(agent.toolApproval, "manual");
+  assert.equal(store.readMeta(sessionId).agents[agent.id].profileKey, undefined);
+  await assert.rejects(call("agentConfigure", { agentId: agent.id, patch: { includeInGroup: "true" } }));
+  await call("agentConfigure", { agentId: agent.id, patch: { includeInGroup: true } });
+  assert.equal((await agents()).find(a => a.id === agent.id).includeInGroup, true);
+  assert.equal((await device.patch({ agentId: agent.id, includeInGroup: false })).status, 200);
+  assert.equal((await agents()).find(a => a.id === agent.id).includeInGroup, false);
+  await assert.rejects(call("agentAdd", { profileKey: "", providerId: "codex", presetId: id }));
 });

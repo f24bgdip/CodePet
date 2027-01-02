@@ -400,7 +400,7 @@
     sendKey: "enter",
     busyMessageMode: Object.freeze({ codex: "steer", claude: "steer", agy: "steer" }),
     defaultPermissionMode: "chat",
-    defaultToolAutoApprove: false,
+    defaultToolApproval: "manual",
     defaultWorkspaceMode: "local",
     defaultWorkspacePath: null,
   });
@@ -533,7 +533,8 @@
         providerId, source.busyMessageMode?.[providerId] === "queue" ? "queue" : "steer",
       ])),
       defaultPermissionMode: normalizePermissionMode(source.defaultPermissionMode),
-      defaultToolAutoApprove: source.defaultToolAutoApprove === true,
+      defaultToolApproval: ["manual", "auto", "full"].includes(source.defaultToolApproval)
+        ? source.defaultToolApproval : source.defaultToolApproval === undefined && source.defaultToolAutoApprove === true ? "auto" : "manual",
       defaultWorkspaceMode: normalizeWorkspaceMode(source.defaultWorkspaceMode),
       defaultWorkspacePath: typeof source.defaultWorkspacePath === "string" && source.defaultWorkspacePath
         ? source.defaultWorkspacePath : null,

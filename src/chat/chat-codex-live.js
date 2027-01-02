@@ -1,13 +1,16 @@
+const { FULL_ACCESS_OPTIONS } = require("./tool-approval");
 const { t: uiText } = require("../ui-i18n");
 const { spawn } = require("node:child_process");
 const { StringDecoder } = require("node:string_decoder");
 const { killTree, quoteForShell, quoteArgForShell, matchApprovalHint } = require("./chat-agent-runner");
 const { buildRunDiagnostics, redactSensitiveText } = require("./chat-run-diagnostics");
 const { createLineParser } = require("./chat-events");
+const { watchProcessClose } = require("./chat-process-close");
+const { createCodexApprovals } = require("./codex-approvals");
 
 // Keep accepting the validated exec invocation so account/runtime configuration
 // has a single owner. Only the transport changes to the native app-server API.
-function liveInvocation(argv, cwd) {
+function liveInvocation(argv, cwd, autoApprove = false, fullAccess = false) {
   const serverArgv = ["app-server", "--stdio"];
   const thread = { cwd };
   const input = [];
@@ -23,17 +26,21 @@ function liveInvocation(argv, cwd) {
     }
     if (["--model", "-m"].includes(arg)) { thread.model = argv[++index]; continue; }
     if (["--cd", "-C"].includes(arg)) { thread.cwd = argv[++index]; continue; }
-    if (["--sandbox", "-s"].includes(arg)) { thread.sandbox = argv[++index]; continue; }
-    if (arg === "--image") { input.push({ type: "localImage", path: argv[++index] }); continue; }
-    if (arg === "--dangerously-bypass-approvals-and-sandbox") {
-      thread.sandbox = "danger-full-access";
+    if (["--sandbox", "-s"].includes(arg) && (["read-only", "workspace-write"].includes(argv[index + 1])
+        || (fullAccess === true && !autoApprove && argv[index + 1] === FULL_ACCESS_OPTIONS.codex))) {
+      thread.sandbox = argv[++index];
       continue;
     }
+    if (arg === "--image") { input.push({ type: "localImage", path: argv[++index] }); continue; }
     throw new Error(uiText`Codex 실시간 전달에서 지원하지 않는 인자입니다: ${arg}`);
   }
-  // Workspace sessions use Codex's effective approval policy. Chat-only and
-  // read-only sessions must not request execution outside their sandbox.
+  // Keep the workspace sandbox. Codex reviews eligible requests (including
+  // installed tools) and can still forward individual prompts to the host.
   if (thread.sandbox !== "workspace-write") thread.approvalPolicy = "never";
+  else if (autoApprove) {
+    thread.approvalPolicy = "on-request";
+    thread.approvalsReviewer = "auto_review";
+  }
   return { serverArgv, thread, input, resumeId };
 }
 
@@ -72,19 +79,29 @@ function runCodexLive(options) {
   let activeMessage = null;
   let lastError = "";
   let timer;
-  let finishing = null;
+  let finishing = false;
   let resolveResult;
   const pending = new Map();
-  const commandApprovals = new Map();
   const promise = new Promise(resolve => { resolveResult = resolve; });
   const decoder = new StringDecoder("utf8");
   const stderrDecoder = new StringDecoder("utf8");
   let buffer = "";
-  let closeResolve;
-  const closed = new Promise(resolve => { closeResolve = resolve; });
+  let lifecycle;
+  let interruptShutdown;
+  const stop = new Promise(resolve => { interruptShutdown = resolve; });
   let readyResolve;
   const ready = new Promise(resolve => { readyResolve = resolve; });
   let turnRequested = false;
+  let invocation;
+  const approvals = createCodexApprovals({
+    current: () => ({ threadId, turnId, writable: invocation?.thread.sandbox === "workspace-write" }),
+    ready, onCommandApproval,
+    respond(id, result) {
+      if (!finishing && !cancelled && child?.stdin?.writable) {
+        child.stdin.write(JSON.stringify({ id, result }) + "\n");
+      }
+    },
+  });
 
   function emit(event) {
     if (!event || settled || cancelled) return;
@@ -123,48 +140,51 @@ function runCodexLive(options) {
       });
     });
   }
-  function finish(result) {
-    if (finishing) return finishing;
+  async function shutdown(completed) {
+    if (!child?.pid || lifecycle.exited) return;
+    if (completed) {
+      // Let app-server flush the rollout. Once the turn has completed, never
+      // kill a process tree just because a background job inherited its pipes.
+      child.stdin.end();
+      if (await lifecycle.waitForExit(1000, stop)) return;
+      child.kill("SIGKILL");
+    } else if (platform === "win32") {
+      if (!(await killTree(child, platform))) throw new Error(uiText("Codex 프로세스 트리 종료를 확인하지 못했습니다."));
+    } else {
+      const signalGroup = signal => {
+        try { process.kill(-child.pid, signal); }
+        catch (error) { if (error.code !== "ESRCH") throw error; }
+      };
+      signalGroup("SIGTERM");
+      await new Promise(resolve => setTimeout(resolve, 100));
+      signalGroup("SIGKILL");
+    }
+    if (!(await lifecycle.waitForExit())) throw new Error(uiText("Codex 프로세스 트리 종료를 확인하지 못했습니다."));
+  }
+  async function finish(result) {
+    if (finishing) return;
+    finishing = true;
     clearTimeout(timer);
     readyResolve(false);
     rejectPending();
-    for (const approval of commandApprovals.values()) approval.abort();
-    commandApprovals.clear();
-    finishing = (async () => {
-      if (result.ok && child?.pid && child.exitCode === null && child.signalCode == null) {
-        // EOF lets the server flush its rollout and shut down using its normal
-        // lifecycle. A bounded fallback still handles an unresponsive server.
-        child.stdin.end();
-        let gracefulTimer;
-        await Promise.race([closed, new Promise(resolve => { gracefulTimer = setTimeout(resolve, 2000); })]);
-        clearTimeout(gracefulTimer);
+    approvals.close();
+    try {
+      await shutdown(result.ok);
+    } catch (error) {
+      result.terminationFailed = true;
+      if (!result.ok) result.error = redactSensitiveText(error.message);
+    } finally {
+      lifecycle?.release();
+    }
+    if (cancelled) {
+      try { await onCancel?.(); } catch (error) {
+        result.terminationFailed = true;
+        result.error = redactSensitiveText(error.message);
       }
-      if (child?.pid && child.exitCode === null && child.signalCode == null) {
-        if (platform === "win32") {
-          if (!(await killTree(child, platform))) throw new Error(uiText("Codex 프로세스 트리 종료를 확인하지 못했습니다."));
-        } else {
-          const signalGroup = signal => {
-            try { process.kill(-child.pid, signal); }
-            catch (error) { if (error.code !== "ESRCH") throw error; }
-          };
-          signalGroup("SIGTERM");
-          await new Promise(resolve => setTimeout(resolve, 100));
-          signalGroup("SIGKILL");
-        }
-        await closed;
-      }
-      if (cancelled) {
-        try { await onCancel?.(); } catch (error) { result = { ...result, terminationFailed: true, error: error.message }; }
-      }
-      settled = true;
-      resolveResult({ status: result.ok ? "completed" : result.text ? "partial" : "failed", ...result,
-        ...(cancelled ? { ok: false, cancelled: true, status: "cancelled" } : {}) });
-    })().catch(error => {
-      settled = true;
-      resolveResult({ ok: false, cancelled, terminationFailed: true, status: cancelled ? "cancelled" : "failed",
-        error: redactSensitiveText(error.message) });
-    });
-    return finishing;
+    }
+    settled = true;
+    resolveResult({ status: result.ok ? "completed" : result.text ? "partial" : "failed", ...result,
+      ...(cancelled ? { ok: false, cancelled: true, status: "cancelled", error: result.error || uiText("중지됨") } : {}) });
   }
   function failure(error) {
     emit(parseLine.finishOutput?.());
@@ -181,12 +201,7 @@ function runCodexLive(options) {
   function notification(message) {
     const params = message.params || {};
     if (params.threadId && threadId && params.threadId !== threadId) return;
-    if (message.method === "serverRequest/resolved") {
-      const approval = commandApprovals.get(params.requestId);
-      commandApprovals.delete(params.requestId);
-      approval?.abort();
-      return;
-    }
+    approvals.observe(message.method, params);
     if (message.method === "turn/started") turnId = params.turn?.id || turnId;
     if (message.method === "thread/tokenUsage/updated") {
       const { last, modelContextWindow: limit } = params.tokenUsage || {};
@@ -231,45 +246,6 @@ function runCodexLive(options) {
       } else failure(turn?.error?.message || (turn?.status === "interrupted" ? uiText("중지됨") : lastError || uiText("Codex 실행 실패")));
     }
   }
-  function respondToCommandApproval(id, approved) {
-    if (!settled && !finishing && !cancelled && child?.stdin?.writable) {
-      child.stdin.write(`${JSON.stringify({ id, result: { decision: approved ? "accept" : "decline" } })}\n`);
-    }
-  }
-  async function handleCommandApproval({ id, params }) {
-    if (commandApprovals.has(id)) return;
-    const { threadId: requestThread, turnId: requestTurn, command, cwd: commandCwd, reason,
-      availableDecisions, networkApprovalContext, additionalPermissions } = params || {};
-    const canApprove = invocation?.thread.sandbox === "workspace-write" && typeof onCommandApproval === "function"
-      && typeof command === "string" && command.trim() && command.length <= 12000
-      && !networkApprovalContext && !additionalPermissions
-      && (availableDecisions == null || (Array.isArray(availableDecisions) && availableDecisions.includes("accept")));
-    if (!canApprove || !threadId || requestThread !== threadId || !requestTurn) {
-      respondToCommandApproval(id, false);
-      return;
-    }
-    const controller = new AbortController();
-    commandApprovals.set(id, controller);
-    // A server request can arrive in the same data chunk as the turn/start result.
-    if (!turnId) await ready;
-    if (controller.signal.aborted) return;
-    if (settled || finishing || cancelled || requestTurn !== turnId) {
-      commandApprovals.delete(id);
-      respondToCommandApproval(id, false);
-      return;
-    }
-
-    let approved = false;
-    try {
-      const detail = [command, commandCwd && uiText`작업 폴더: ${commandCwd}`, reason].filter(Boolean).join("\n\n");
-      approved = await onCommandApproval({ summary: uiText("명령 실행 승인이 필요합니다."),
-        detail: redactSensitiveText(detail), retryScope: "command" }, controller.signal) === true;
-    } catch {}
-    if (commandApprovals.get(id) !== controller) return;
-    commandApprovals.delete(id);
-    respondToCommandApproval(id, approved && requestTurn === turnId);
-  }
-  let invocation;
   function receive(message) {
     if (message.id != null && !message.method) {
       const entry = pending.get(message.id);
@@ -286,8 +262,8 @@ function runCodexLive(options) {
       return;
     }
     if (message.id != null && message.method) {
-      if (message.method === "item/commandExecution/requestApproval") {
-        void handleCommandApproval(message);
+      if (approvals.supports(message.method)) {
+        approvals.handle(message).catch(error => { if (!finishing) failure(error); });
       } else {
         child.stdin.write(`${JSON.stringify({ id: message.id, error: { code: -32601, message: "This interactive request is unavailable in CodePet." } })}\n`);
       }
@@ -296,17 +272,17 @@ function runCodexLive(options) {
     notification(message);
   }
   try {
-    invocation = liveInvocation(argv, cwd);
+    invocation = liveInvocation(argv, cwd, options.autoApprove, options.fullAccess);
     child = spawnProcess(needsShell ? quoteForShell(commandPath) : commandPath,
       needsShell ? invocation.serverArgv.map(quoteArgForShell) : invocation.serverArgv,
       { cwd, env, shell: Boolean(needsShell), windowsHide: true, detached: platform !== "win32", stdio: ["pipe", "pipe", "pipe"] });
     child.stdin.on("error", error => { if (!finishing) failure(error); });
-    child.stdout.on("data", chunk => {
+    function readOutput(chunk, flush = false) {
       if (settled || finishing) return;
-      buffer += decoder.write(chunk);
+      buffer += flush ? decoder.end() + "\n" : decoder.write(chunk);
       let index;
       try {
-        while ((index = buffer.indexOf("\n")) >= 0) {
+        while (!finishing && (index = buffer.indexOf("\n")) >= 0) {
           const line = buffer.slice(0, index).trim();
           buffer = buffer.slice(index + 1);
           if (Buffer.byteLength(line) > 8 * 1024 * 1024) throw new Error(uiText("Codex 실행 이벤트가 너무 큽니다."));
@@ -315,14 +291,21 @@ function runCodexLive(options) {
         if (Buffer.byteLength(buffer) > 8 * 1024 * 1024) throw new Error(uiText("Codex 실행 이벤트가 너무 큽니다."));
         const traceWrites = parseLine?.flushTraces?.();
         if (traceWrites) {
-          child.stdout.pause();
+          if (!lifecycle.exited) child.stdout.pause();
           traceWrites.catch(() => {}).finally(() => { if (!settled) child.stdout.resume(); });
         }
       } catch (error) { failure(error); }
-    });
+    }
+    child.stdout.on("data", readOutput);
+    child.stdout.once("end", () => readOutput(null, true));
     child.stderr.on("data", chunk => { stderr = (stderr + stderrDecoder.write(chunk)).slice(-256 * 1024); });
-    child.on("error", error => { if (!child.pid) closeResolve(); failure(error); });
-    child.on("close", () => { closeResolve(); if (!finishing) failure(lastError || stderr.trim().split(/\r?\n/).slice(-3).join(" ") || uiText("Codex 연결이 종료되었습니다.")); });
+    child.on("error", error => { if (!finishing) failure(error); });
+    lifecycle = watchProcessClose(child, () => {
+      if (finishing) return;
+      stderr += stderrDecoder.end();
+      readOutput(null, true);
+      if (!finishing) failure(lastError || stderr.trim().split(/\r?\n/).slice(-3).join(" ") || uiText("Codex 연결이 종료되었습니다."));
+    });
     if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
       timer = setTimeout(() => failure(uiText`시간 초과 (${Math.round(timeoutMs / 1000)}초)`), timeoutMs);
       timer.unref?.();
@@ -331,7 +314,7 @@ function runCodexLive(options) {
       await request("initialize", { clientInfo: { name: "code-pet", version: require("../../package.json").version }, capabilities: { experimentalApi: true } });
       child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);
       const approvalOverrides = {};
-      if (invocation.resumeId && invocation.thread.sandbox === "workspace-write") {
+      if (invocation.resumeId && invocation.thread.sandbox === "workspace-write" && !invocation.thread.approvalPolicy) {
         // A fresh thread resolves defaults and managed settings. Reading raw config
         // misses unset values and would let resume restore the old thread's choices.
         const current = await request("thread/start", { ...invocation.thread, ephemeral: true });
@@ -351,6 +334,14 @@ function runCodexLive(options) {
       });
       threadId = response.thread?.id;
       if (!threadId) throw new Error(uiText("Codex 대화 식별자가 없습니다."));
+      // Older servers omit this field. Reject an explicitly wider policy
+      // before any prompt is sent, including when resuming an old thread.
+      const sandbox = response.sandbox?.type;
+      if (sandbox != null && sandbox !== "readOnly"
+          && !(sandbox === "workspaceWrite" && ["workspace-write", FULL_ACCESS_OPTIONS.codex].includes(invocation.thread.sandbox))
+          && !(sandbox === "dangerFullAccess" && invocation.thread.sandbox === FULL_ACCESS_OPTIONS.codex)) {
+        throw new Error(uiText("현재 Codex 승인 설정을 확인할 수 없습니다."));
+      }
       synthetic({ type: "thread.started", thread_id: threadId });
       turnRequested = true;
       const responseTurn = await request("turn/start", { threadId, input: [{ type: "text", text: String(prompt), text_elements: [] }, ...invocation.input] });
@@ -361,7 +352,12 @@ function runCodexLive(options) {
 
   return {
     promise,
-    cancel() { if (settled || finishing) return; cancelled = true; finish({ ok: false, error: uiText("중지됨"), text: finalText || deltaText }); },
+    cancel() {
+      if (settled || cancelled) return;
+      cancelled = true;
+      interruptShutdown();
+      if (!finishing) finish({ ok: false, error: uiText("중지됨"), text: finalText || deltaText });
+    },
     get canSteer() { return !settled && !finishing && !cancelled; },
     async steer(text, { imagePaths = [] } = {}) {
       if (settled || finishing || cancelled || !String(text || "").trim()) return false;

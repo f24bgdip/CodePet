@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [日本語](README.ja.md) | [简体中文](README.zh-Hans.md) | [繁體中文](README.zh-Hant.md)
 
-[PC v1.8.29](https://github.com/nokryong/CodePet/releases/tag/v1.8.29) · [Android v1.8.30](https://github.com/nokryong/CodePet/releases/tag/v1.8.30) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
+[v1.8.40](https://github.com/nokryong/CodePet/releases/tag/v1.8.40) · [Download](https://github.com/nokryong/CodePet/releases/latest) · [Release notes](CHANGELOG.md) · [AppImage catalog](https://appimage.github.io/CodePet/)
 
 A desktop pet and multi-agent workspace for Codex, Antigravity (AGY), Claude Code, GitHub Copilot CLI, and local models. Follow agent activity, check remaining usage limits, switch accounts, and collaborate with installed agents in a shared chat room.
 
@@ -47,6 +47,15 @@ The desktop app supports Windows, Linux, and macOS. From Android, you can follow
 
 ## Recent updates
 
+- **1.8.40** Choose saved presets as default and additional agents with separate role instructions, keep the local embedded browser alive across conversation switches, and show exact participant names in the remote web status bar. The Android APK requires a separate signed release.
+- **1.8.39** Protect existing settings from failed reads, preserve damaged originals, and retry transient Windows chat-save locks without suppressing saved messages.
+- **1.8.38** Open user-attached images at original quality in an aspect-ratio-preserving viewer, including images larger than the thumbnail limit and images from paired remote clients.
+- **1.8.37** Links within bold, italic and strikethrough Markdown are clickable in completed replies; incomplete streaming links remain inactive.
+- **1.8.36** Choose which agents respond to group mentions and save reusable CLI presets with independent model, reasoning, mention and character settings.
+- **1.8.35** Unsent drafts and work-panel state are now kept per chat; Markdown renders progressively during responses.
+- **1.8.34** Choose additional default agents for new conversations, and see character emotes correctly in progress messages.
+- **1.8.33** On a paired phone, open **Room settings** and select **Tool approval → Full access** under the agent’s name. Confirm on the phone.
+- **1.8.31** Fixed replies getting stuck behind background processes. Auto-approval and retries keep the CLI's workspace policy. Review individual requests on desktop and Android.
 - **Android 1.8.30** Fixed a blank confirmation dialog in CodePet Remote for Android. When you turn on tool auto-approval, the prompt and both action buttons now appear.
 - **1.8.29** Ask an agent to “review all my memories” to review and update personal and current project memories, including archived entries.
 - **1.8.28** improves shared memory retrieval and flags duplicate CLI installations and potential instruction conflicts in diagnostics.
@@ -114,7 +123,7 @@ Install and sign in to the CLIs you want to use: `codex`, `claude`, `copilot`, o
 - The **sidebar** shows active work, approval requests, unread replies, and threads that need attention. System notifications and badges help you catch updates. When a tool fails repeatedly, open the work log from the alert or hand the task to another agent.
 - **Multiple accounts:** Save Codex or Claude accounts in Settings, then choose **Add agent** next to the participant chips. Available accounts appear as `email(agent)(plan)`. Each participant has its own mention, model, reasoning setting, and task traces. One CLI installation per service is enough. Default participants use the currently active account; disable them if that duplicates a saved participant.
 - **Discussion & starter drafts:** Empty threads offer **Discussion** and **Code review** buttons that fill in a draft without auto-sending. In discussions, agents take turns until they agree or conclude, without a turn limit; use Stop or Interject to end early.
-- **Per-agent settings:** Click the arrow on a participant chip to choose participation, model, reasoning effort, and tool auto-approval, or change the display name and `@mention` for that thread. Original mentions still work. Model and reasoning choices come from the installed CLI; agents cannot run if their model list cannot be retrieved. Unspecified settings follow the CLI configuration.
+- **Per-agent settings:** Click the arrow on a participant chip to choose participation, model, reasoning effort, and tool approval, or change the display name and `@mention` for that thread. Original mentions still work. Model and reasoning choices come from the installed CLI; agents cannot run if their model list cannot be retrieved. Unspecified settings follow the CLI configuration.
 - **Messages:** Live partial responses, real-time work steps, quote replies, Shiki syntax-highlighted code blocks with copy buttons, formatted text, links, enlarged image actions, and character emotes.
 
 ### Workspaces and permissions
@@ -131,9 +140,9 @@ In **Settings → Agents → Local models**, enter the base URL of your local Op
 
 Claude uses its configured MCP servers in workspace-write mode. Chat-only and workspace-read modes retain their tool restrictions.
 
-GitHub Copilot supports chat-only, workspace-read, and workspace-write modes. Chat and read modes deny shell and file-edit tools. Write mode permits file edits; shell access requires tool auto-approval.
+GitHub Copilot supports chat-only, workspace-read, and workspace-write modes. Chat and read modes deny shell and file-edit tools. Write mode permits file edits; shell access requires an approval mode that permits shell access.
 
-Tool auto-approval is optional, configured per agent, and available only in workspace-write mode. Enable it only for trusted folders.
+Choose a tool approval default in Settings. Each CLI in a thread can follow that default or use Manual approval, Auto-approval, or Full access. This applies in workspace-write mode. New local and remote threads follow the default. Existing threads keep their previous choice. Changes apply to the next run. With Auto-approval, supported CLIs use AI to assess tool risks. Full access removes CLI approval prompts and workspace limits. Use it only for trusted tasks. Existing auto-approval settings stay at Auto-approval.
 
 ### Attachments
 
@@ -143,9 +152,9 @@ Attachments are copied into the thread. Images can be delivered to Codex, and to
 
 ## Android remote access
 
-Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.30/CodePet-Remote-1.8.30.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
+Use [CodePet Remote for Android](https://github.com/nokryong/CodePet/releases/download/v1.8.33/CodePet-Remote-1.8.33.apk) on Android 8.0 or later. Your PC runs the agents and keeps the workspace, so leave CodePet running while you connect from your phone. Tailscale is built into both apps, so you can connect over the internet with no separate Tailscale app.
 
-Update the host PC to 1.8.18 or later and the Android app to 1.8.19 or later. On your phone, open **Room settings** and expand an agent to change its model, reasoning level, fast mode and tool auto-approval. In older versions of the Android app, send `/remote-settings` in chat. To enable auto-approval, allow the device in **Settings → Remote access** on the host first, then confirm for the agent in a workspace-write thread.
+On a paired phone, open **Room settings** and select **Tool approval → Full access** under the agent’s name. Confirm on the phone. Update the host PC and the Android app. New remote threads follow the host default. Existing thread choices and explicit per-device limits stay in place.
 
 1. On the PC, open **Settings → General → Remote access** and enable **Allow remote access from phone**.
 2. Complete Tailscale sign-in with the same GitHub account on the PC and in the Android app.

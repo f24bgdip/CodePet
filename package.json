@@ -1,6 +1,6 @@
 {
   "name": "code-pet",
-  "version": "1.8.29",
+  "version": "1.8.40",
   "private": false,
   "description": "Multi-provider desktop companion for Codex, Claude, GitHub Copilot, Antigravity, and local models.",
   "desktopName": "CodePet.desktop",

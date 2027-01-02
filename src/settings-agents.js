@@ -338,6 +338,11 @@
         persistTeam(false, patch);
       });
 
+      toggle("includeInGroup", "그룹 호출에 포함", member.includeInGroup !== false, checked => {
+        member.includeInGroup = checked;
+        persistTeam();
+      });
+
       const provider = selectField("providerId", "제공자");
       const choices = providers.map(item => new Option(item.label, item.id));
       if (!selected) choices.push(new Option(member.providerId, member.providerId));
@@ -349,6 +354,10 @@
       }
       replaceOptions(account, accounts.map(item => new Option(item.label || item.key, item.key)), member.profileKey || "");
       const resetConnection = (providerId, profileKey) => {
+        if (providerId !== member.providerId || profileKey) {
+          delete member.presetId;
+          delete member.roleInstructions;
+        }
         Object.assign(member, { providerId, profileKey, model: "default", effort: "default", fastMode: false });
         persistTeam(true);
       };
@@ -415,6 +424,9 @@
         countEl.hidden = false;
       }
       panel.replaceChildren(...team.members.map((member, index) => memberRow(member, index, providers)));
+      for (const button of $("#agent-presets")?.querySelectorAll("[data-register-preset]") || []) {
+        button.disabled = team.members.some(member => member.presetId === button.dataset.registerPreset);
+      }
       if (!team.members.length) panel.append(createElement("p", "member-empty", uiText("등록된 멤버가 없습니다.")));
       renderRegistrationProviders();
     }
@@ -450,6 +462,122 @@
       const addedRow = $("#chat-pets").lastElementChild || $("#chat-pets").children?.at?.(-1);
       if (addedRow) addedRow.open = true;
       addedRow?.querySelector?.('[name="name"]')?.focus?.();
+    }
+
+    function presetForm(id, preset = {}, isDraft = false) {
+      const state = ctx.getState();
+      const form = createElement("form", "agent-preset-form settings-card");
+      form.dataset.presetId = id;
+      const fields = createElement("div", "agent-preset-fields");
+      const field = (label, control) => {
+        const wrap = createElement("label");
+        wrap.append(createElement("span", "", label), control);
+        return wrap;
+      };
+      const provider = createElement("select");
+      provider.required = true;
+      for (const item of connectionProviders()) {
+        if (!["codex", "claude", "agy"].includes(item.id)) continue;
+        provider.append(new Option(item.label, item.id));
+      }
+      provider.value = preset.providerId || (state.chatPetProviders || []).find(item => item.available)?.id || provider.options[0]?.value || "";
+      form.dataset.chatProvider = provider.value;
+      const name = createElement("input");
+      name.type = "text"; name.required = true; name.maxLength = 40;
+      name.value = preset.name || "";
+      const mention = createElement("input");
+      mention.type = "text"; mention.required = true; mention.maxLength = 41; mention.spellcheck = false;
+      mention.value = preset.mention || "";
+      const character = globalThis.codepetChatArtwork.characterSelect(preset.character, uiText("기본 캐릭터 사용"), uiText);
+      const model = createElement("select"); model.name = "model";
+      const effort = createElement("select"); effort.name = "effort";
+      const group = createElement("input");
+      group.type = "checkbox";
+      group.checked = preset.includeInGroup !== false;
+      fields.append(field(uiText("기본 CLI"), provider), field(uiText("표시 이름"), name),
+        field(uiText("호출명 (@)"), mention), field(uiText("캐릭터"), character),
+        field(uiText("모델"), model), field(uiText("추론"), effort),
+        field(uiText("그룹 호출에 포함"), group));
+      const role = createElement("textarea", "agent-preset-role");
+      role.rows = 5;
+      role.maxLength = 8000;
+      role.value = preset.roleInstructions || "";
+      const roleField = field(uiText("역할 지침 (선택 사항)"), role);
+      roleField.classList.add("agent-preset-role-field");
+      fields.append(roleField);
+      const actions = createElement("div", "agent-preset-actions");
+      const save = createElement("button", "button button-compact", uiText("저장")); save.type = "submit";
+      const remove = createElement("button", "text-button", isDraft ? uiText("취소") : uiText("삭제")); remove.type = "button";
+      actions.append(save, remove);
+      if (!isDraft) {
+        const register = createElement("button", "text-button", uiText("에이전트 추가"));
+        register.type = "button";
+        register.dataset.registerPreset = id;
+        register.disabled = team.members.some(member => member.presetId === id);
+        register.addEventListener("click", () => {
+          if (team.members.some(member => member.presetId === id)) return;
+          const memberId = "member-" + globalThis.crypto.randomUUID();
+          openMemberIds.add(memberId);
+          team.members.push({ ...preset, id: memberId, presetId: id, profileKey: "", enabled: true });
+          persistTeam(true);
+        });
+        actions.append(register);
+      }
+      form.append(fields, actions);
+      fillChatModelChoices(form, preset.model || "default", preset.effort || "default");
+      provider.addEventListener("change", () => {
+        form.dataset.chatProvider = provider.value;
+        fillChatModelChoices(form, "default", "default");
+      });
+      model.addEventListener("change", () => {
+        const efforts = chatModelCatalog.get(provider.value)?.modelOptions?.find(option => option.id === model.value)?.efforts || [];
+        fillChatModelChoices(form, model.value, efforts.includes(effort.value) ? effort.value : "default");
+      });
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        save.disabled = remove.disabled = true;
+        try {
+          await queueSettingsSave({ chatAgentPresets: { [id]: { providerId: provider.value, name: name.value,
+            mention: mention.value, character: character.value, model: model.value, effort: effort.value,
+            includeInGroup: group.checked, roleInstructions: role.value } } });
+        } finally { save.disabled = remove.disabled = false; }
+      });
+      remove.addEventListener("click", async () => {
+        if (isDraft) { form.remove(); return; }
+        save.disabled = remove.disabled = true;
+        try { await queueSettingsSave({ chatAgentPresets: { [id]: null } }); }
+        finally { save.disabled = remove.disabled = false; }
+      });
+      return form;
+    }
+
+    function renderAgentPresets() {
+      const list = $("#agent-presets");
+      if (!list) return;
+      list.replaceChildren(...Object.entries(ctx.getState()?.chatAgentPresets || {}).map(([id, value]) => presetForm(id, value)));
+    }
+
+    function syncAgentPresetRows(ids) {
+      const list = $("#agent-presets");
+      if (!list) return;
+      const presets = ctx.getState()?.chatAgentPresets || {};
+      for (const id of ids) {
+        const row = Array.from(list.children).find(node => node.dataset.presetId === id);
+        if (!Object.hasOwn(presets, id)) { row?.remove(); continue; }
+        const next = presetForm(id, presets[id]);
+        if (row) row.replaceWith(next);
+        else list.append(next);
+      }
+    }
+
+    function registerAgentPresetControls() {
+      $("#add-agent-preset")?.addEventListener("click", () => {
+        const list = $("#agent-presets");
+        if (!ctx.getState() || !list) return;
+        const row = presetForm(globalThis.crypto.randomUUID(), {}, true);
+        list.append(row);
+        row.querySelector("input")?.focus();
+      });
     }
 
     function registerCliDiagnosticsControls() {
@@ -515,6 +643,9 @@
       selectMainMember,
       addMember,
       syncRegistrationAccounts,
+      renderAgentPresets,
+      syncAgentPresetRows,
+      registerAgentPresetControls,
       renderArtworkPreview,
       registerCliDiagnosticsControls,
     };

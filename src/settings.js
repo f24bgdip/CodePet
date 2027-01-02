@@ -17,7 +17,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     sendKey: "enter",
     busyMessageMode: { codex: "steer", claude: "steer", agy: "steer" },
     defaultPermissionMode: "chat",
-    defaultToolAutoApprove: false,
+    defaultToolApproval: "manual",
     defaultWorkspaceMode: "local",
     defaultWorkspacePath: null,
   };
@@ -52,6 +52,13 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     if (className) element.className = className;
     if (text !== undefined && text !== null) element.textContent = String(text);
     return element;
+  }
+
+  function renderToolApproval() {
+    const select = $("#default-tool-approval");
+    if (!select) return;
+    select.value = generalDraft.defaultToolApproval;
+    select.title = globalThis.codepetToolApproval.description(uiText, select.value);
   }
 
   function hideError() {
@@ -196,7 +203,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       select.value = busyMessageModeDraft.get(providerId) || generalDraft.busyMessageMode?.[providerId] || "steer";
     }
     $("#default-permission-mode").value = generalDraft.defaultPermissionMode;
-    $("#default-tool-auto-approve").checked = generalDraft.defaultToolAutoApprove === true;
+    renderToolApproval();
     setSegmentedValue("[data-workspace-mode]", "workspaceMode", generalDraft.defaultWorkspaceMode);
     renderWorkspaceDefaults();
     // Pet panel
@@ -214,6 +221,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
     // Agents panel
     renderChatDefaults();
+    agentsController.renderAgentPresets();
     $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
     $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);
 
@@ -301,7 +309,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
         }
         merged.chatAgentDefaults = nextDefaults;
       } else if (
-        (key === "chatPetKeys" || key === "chatModelDefaults" || key === "busyMessageMode" || key === "chatAutoDelegate")
+        (key === "chatPetKeys" || key === "chatModelDefaults" || key === "busyMessageMode" || key === "chatAutoDelegate" || key === "chatAgentPresets")
         && value
         && typeof value === "object"
       ) {
@@ -347,7 +355,6 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     if (!path && clear === root.activeElement) choose.focus();
     clear.hidden = !path;
     choose.textContent = path ? available ? uiText("변경") : uiText("다시 선택") : uiText("폴더 선택");
-    $("#default-tool-auto-approve").disabled = mode !== "workspace-write";
 
     const message = $("#workspace-default-message");
     banner.dataset.status = status;
@@ -399,9 +406,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
       generalDraft.defaultPermissionMode = committedGeneral.defaultPermissionMode;
       if ($("#default-permission-mode")) $("#default-permission-mode").value = committedGeneral.defaultPermissionMode;
     }
-    if (Object.hasOwn(batch, "defaultToolAutoApprove") && !hasPendingKey("defaultToolAutoApprove")) {
-      generalDraft.defaultToolAutoApprove = committedGeneral.defaultToolAutoApprove === true;
-      if ($("#default-tool-auto-approve")) $("#default-tool-auto-approve").checked = generalDraft.defaultToolAutoApprove;
+    if (Object.hasOwn(batch, "defaultToolApproval") && !hasPendingKey("defaultToolApproval")) {
+      generalDraft.defaultToolApproval = committedGeneral.defaultToolApproval;
+      renderToolApproval();
     }
     if (Object.hasOwn(batch, "defaultWorkspaceMode") && !hasPendingKey("defaultWorkspaceMode")) {
       generalDraft.defaultWorkspaceMode = committedGeneral.defaultWorkspaceMode;
@@ -457,6 +464,9 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     if (revert && Object.hasOwn(batch, "chatTeamDefaults") && !hasPendingKey("chatTeamDefaults")) renderChatDefaults();
     if (Object.hasOwn(batch, "memoryEmbeddings") && !hasPendingKey("memoryEmbeddings")) renderMemorySearch();
     if (Object.hasOwn(batch, "chatDefaultAccountParticipants") && !hasPendingKey("chatDefaultAccountParticipants")) renderChatDefaults();
+    if (Object.hasOwn(batch, "chatAgentPresets") && !revert) {
+      agentsController.syncAgentPresetRows(Object.keys(batch.chatAgentPresets || {}).filter(id => !hasPendingKey("chatAgentPresets", id)));
+    }
     if (Object.hasOwn(batch, "chatAutoDelegate") && !hasPendingKey("chatAutoDelegate")) {
       if ($("#auto-delegate")) $("#auto-delegate").checked = state.chatAutoDelegate?.enabled !== false;
       if ($("#auto-delegate-threshold")) $("#auto-delegate-threshold").value = String(state.chatAutoDelegate?.threshold ?? 10);
@@ -547,15 +557,22 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
     });
     $("#register-provider")?.addEventListener("change", agentsController.syncRegistrationAccounts);
     $("#add-team-member")?.addEventListener("click", agentsController.addMember);
-    $("#default-tool-auto-approve")?.addEventListener("change", async (event) => {
-      const toggle = event.currentTarget;
-      if (toggle.checked && !(await globalThis.codepetDialog.confirm(uiText("새 스레드에서 도구를 자동 승인할까요?\n이 PC에서 쓰기 권한으로 새로 시작하는 스레드의 CLI가 명령 실행과 파일 변경을 개별 확인 없이 진행합니다. 기존 스레드와 원격에서 만든 스레드는 그대로 유지됩니다."),
-        { confirmLabel: uiText("켜기") }))) {
-        toggle.checked = false;
-        return;
+    $("#default-tool-approval")?.addEventListener("change", async (event) => {
+      const select = event.currentTarget;
+      const mode = select.value;
+      select.disabled = true;
+      try {
+        if (mode === "full" && !await globalThis.codepetDialog.confirm(
+          uiText("전체 권한을 기본값으로 지정할까요?") + "\n" +
+          uiText("쓰기 권한이 있는 스레드에서 앱 기본값을 따르는 CLI에 적용합니다.") + "\n" +
+          globalThis.codepetToolApproval.description(uiText, mode), { confirmLabel: uiText("전체 권한") }
+        )) return;
+        generalDraft.defaultToolApproval = mode;
+        void queueSettingsSave({ defaultToolApproval: mode });
+      } finally {
+        renderToolApproval();
+        select.disabled = false;
       }
-      generalDraft.defaultToolAutoApprove = toggle.checked;
-      void queueSettingsSave({ defaultToolAutoApprove: toggle.checked });
     });
     $("#default-permission-mode")?.addEventListener("change", () => {
       generalDraft.defaultPermissionMode = $("#default-permission-mode").value;
@@ -704,6 +721,7 @@ function mountSettings(root = document, { embedded = false, providerRefreshTimeo
 
     $("#refresh-instructions").addEventListener("click", () => void instructionsController.loadInstructions());
     void themeController.loadFonts();
+    agentsController.registerAgentPresetControls();
     $("#refresh-chat-models").addEventListener("click", () => void agentsController.loadChatModels(true));
     void agentsController.loadChatModels();
     try {

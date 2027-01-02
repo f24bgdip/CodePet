@@ -25,6 +25,39 @@ test("exit 7 preserves partial output and failure diagnostics", async () => {
   assert.ok(result.diagnostics);
 });
 
+test("a descendant holding stdio cannot delay the final unterminated line past the drain window", { timeout: 10000 }, async () => {
+  // On Windows, Node's own inherited handles can close with the parent. Use
+  // .NET to reproduce the redirected handles left by a PowerShell command.
+  const windows = process.platform === "win32";
+  const script = windows ? `
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $env:CODEPET_TEST_NODE
+    $info.Arguments = '-e "setTimeout(()=>{},4500)"'
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $bg = [Diagnostics.Process]::Start($info)
+    [Console]::Write('{"kind":"final","text":"' + $bg.Id + '"}')
+  ` : `
+    const bg = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(()=>{},4500)"],
+      { stdio: ["ignore", "inherit", "inherit"] });
+    bg.unref();
+    process.stdout.write(JSON.stringify({ kind: "final", text: String(bg.pid) }));
+  `;
+  const events = [];
+  const run = runNode(script, {
+    ...(windows ? { commandPath: "powershell.exe",
+      argv: ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+      env: { ...process.env, CODEPET_TEST_NODE: process.execPath } } : {}),
+    parseLine: JSON.parse, onEvent: event => events.push(event),
+  });
+  const result = await run.promise;
+  assert.equal(result.ok, true, result.error);
+  assert.match(result.text, /^\d+$/);
+  assert.deepEqual(events, [{ kind: "final", text: result.text }]);
+  // Only this short-lived fixture process has the PID returned by the CLI.
+  assert.doesNotThrow(() => process.kill(Number(result.text), 0));
+});
+
 test("duplicate immediate cancellation awaits asynchronous cleanup once", async () => {
   let cleanups = 0;
   const run = runNode("setInterval(()=>{},1000)", { onCancel: async () => {
@@ -319,6 +352,34 @@ test("AGY headless auto-denial requests approval even when the CLI exits zero", 
   assert.equal(result.approvalRequired, true);
   assert.match(result.approval.summary, /명령 실행 승인/);
   assert.equal(result.diagnostics.exitCode, 0);
+});
+
+test("Claude's live tool decisions do not turn a completed answer into a retry", async () => {
+  const { createClaudeInputSession } = require("../src/chat/claude-input-session");
+  const { createLineParser } = require("../src/chat/chat-events");
+  const script = `
+    const send = row => console.log(JSON.stringify(row));
+    const ask = id => send({ type: "control_request", request_id: id,
+      request: { subtype: "can_use_tool", tool_name: "Write", input: { file_path: id + ".txt" } } });
+    require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+      const row = JSON.parse(line);
+      if (row.type === "user") return ask("first");
+      const { request_id, response } = row.response;
+      if (request_id === "first" && response.behavior === "allow") return ask("second");
+      if (request_id !== "second" || response.behavior !== "deny") process.exit(2);
+      send({ type: "result", subtype: "success", result: "finished" });
+    });
+  `;
+  const approvals = [];
+  const result = await runNode(script, {
+    provider: "claude", promptTransport: "protocol", parseLine: createLineParser("claude"),
+    createInputSession: io => createClaudeInputSession(io, { permissionMode: "workspace-write" }),
+    onCommandApproval(approval) { approvals.push(approval); return approval.detail.includes("first.txt"); },
+  }).promise;
+  assert.deepEqual(approvals.map(approval => approval.retryScope), ["tool", "tool"]);
+  assert.equal(result.approvalRequired, undefined);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.text, "finished");
 });
 
 test("an AGY live denial sends reject_once and never offers a retry for the entire turn", async () => {

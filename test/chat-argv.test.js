@@ -65,8 +65,7 @@ test("AGY mid-turn input uses sandboxed ACP and only the requested workspace and
   assert.deepEqual(chat.argv, ["acp", "--stdio", "--sandbox"]);
   const write = build("agy", { ...config, permissionMode: "workspace-write", autoApprove: true,
     attachments: [{ id: "a1", kind: "binary", size: 200 }] });
-  assert.deepEqual(write.argv, ["acp", "--stdio", "--sandbox", "--add-dir", WORKSPACE,
-    "--dangerously-skip-permissions", "--add-dir", ATTACH_DIR]);
+  assert.deepEqual(write.argv, ["acp", "--stdio", "--sandbox", "--add-dir", WORKSPACE, "--add-dir", ATTACH_DIR]);
   const read = build("agy", { ...config, permissionMode: "workspace-read" });
   assert.deepEqual(read.argv, ["acp", "--stdio", "--sandbox", "--add-dir", WORKSPACE]);
   assert.equal(build("agy", { provider: provider("agy", { version: "agy 1.4.99" }) }).promptTransport, "argv");
@@ -270,18 +269,64 @@ test("어떤 조합에서도 위험 플래그는 생성되지 않는다", () => 
   assert.throws(() => assertSafeArgv(["--dangerously-bypass-approvals-and-sandbox"]));
 });
 
-test("자동 승인은 workspace-write에서만 프로바이더별 명시 플래그를 쓴다", () => {
-  const expected = {
-    claude: "--dangerously-skip-permissions",
-    codex: "--dangerously-bypass-approvals-and-sandbox",
-    agy: "--dangerously-skip-permissions",
-  };
-  for (const id of Object.keys(expected)) {
-    const result = build(id, { permissionMode: "workspace-write", workspace: WORKSPACE, autoApprove: true });
-    assert.equal(result.ok, true);
-    assert.ok(result.argv.includes(expected[id]));
+test("자동 승인과 재개 모두 작업 폴더 제한을 유지하고 전역 우회 플래그를 거부한다", () => {
+  for (const id of ["codex", "claude", "agy"]) {
+    for (const version of ["unknown", "2.1.354"]) {
+      const result = build(id, { provider: provider(id, { version }), permissionMode: "workspace-write",
+        workspace: WORKSPACE, autoApprove: true, cliSessionId: "11111111-2222-4333-8444-555555555555" });
+      assert.equal(result.ok, true);
+      assert.ok(!result.argv.some(arg => /dangerously|bypass|full-access/i.test(arg)));
+      assert.ok(result.argv.includes(WORKSPACE));
+      if (id === "codex") assert.equal(result.argv[result.argv.indexOf("--sandbox") + 1], "workspace-write");
+      if (id === "claude") assert.equal(result.argv[result.argv.indexOf("--permission-mode") + 1],
+        version === "unknown" ? "acceptEdits" : "auto");
+      if (id === "agy") assert.ok(result.argv.includes("--sandbox"));
+    }
   }
+  assert.throws(() => assertSafeArgv(["--dangerously-skip-permissions"], { autoApprove: true }));
   assert.equal(build("claude", { autoApprove: true }).ok, false);
+});
+
+test("full access is explicit and only available for writable CLI sessions", () => {
+  for (const id of ["codex", "claude", "agy"]) {
+    for (const version of ["unknown", "2.1.354"]) {
+      const config = { provider: provider(id, { version }), workspace: WORKSPACE, fullAccess: true,
+        permissionMode: "workspace-write" };
+      for (const permissionMode of ["workspace-read", "chat"]) assert.equal(build(id, { ...config, permissionMode }).ok, false);
+      assert.equal(build(id, { ...config, autoApprove: true }).ok, false);
+      assert.equal(build(id, { ...config, fullAccess: "true" }).ok, false);
+      for (const cliSessionId of [null, "11111111-2222-4333-8444-555555555555"]) {
+        const result = build(id, { ...config, cliSessionId });
+        assert.equal(result.ok, true);
+        assert.equal(result.enforcement, "full");
+        const { argv } = result;
+        if (id === "codex") assert.equal(argv[argv.indexOf("--sandbox") + 1], "danger-full-access");
+        if (id === "claude") {
+          assert.equal(argv[argv.indexOf("--permission-mode") + 1], "bypassPermissions");
+          assert.ok(!argv.includes("--permission-prompt-tool"));
+        }
+        if (id === "agy") {
+          assert.ok(argv.includes("--dangerously-skip-permissions"));
+          assert.ok(!argv.includes("--sandbox"));
+        }
+      }
+    }
+  }
+  assert.throws(() => assertSafeArgv(["--dangerously-skip-permissions"], { providerId: "codex", fullAccess: true, permissionMode: "workspace-write" }));
+});
+
+test("Claude uses native auto review for live writes, keeps explicit prompts and never grants blanket Bash access", () => {
+  const config = { provider: provider("claude", { version: "2.1.354" }), workspace: WORKSPACE };
+  for (const autoApprove of [false, true]) {
+    const { argv } = build("claude", { ...config, permissionMode: "workspace-write", autoApprove });
+    assert.equal(argv[argv.indexOf("--permission-mode") + 1], autoApprove ? "auto" : "default");
+    assert.equal(argv[argv.indexOf("--permission-prompt-tool") + 1], "stdio");
+    assert.equal(argv.some(arg => /^--allowed-?tools/i.test(arg)), false);
+  }
+  for (const permissionMode of ["chat", "workspace-read"]) {
+    assert.ok(!build("claude", { ...config, permissionMode }).argv.includes("--permission-prompt-tool"));
+    assert.equal(build("claude", { ...config, permissionMode, autoApprove: true }).ok, false);
+  }
 });
 
 test("모델 문자열 검증: 셸 특수문자는 거부", () => {

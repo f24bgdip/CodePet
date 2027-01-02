@@ -1,3 +1,5 @@
+const { normalizeGeneralSettings } = require("../appearance-settings");
+const { runApproval } = require("./tool-approval");
 const { t: uiText } = require("../ui-i18n");
 const os = require("node:os");
 const path = require("node:path");
@@ -9,6 +11,7 @@ const { withRealPwshPath } = require("./windows-pwsh-path");
 const { runWithTraceAccess, recallInstructions, traceInstructions } = require("./chat-trace-access");
 const { buildAgentPrompt, promptRulesHash, localChatMessages, steeringPrompt } = require("./chat-prompt");
 const { NativeSessionLink } = require("./chat-native-sessions");
+const { presetRoleInstructions } = require("./chat-agent-presets");
 const { readMessageRange, reverseMessages } = require("./chat-history");
 const { recallConversation } = require("./chat-recall");
 const { runLocalModel } = require("./local-models");
@@ -65,6 +68,16 @@ function createChatRunService({
         prompt = [buildAgentPrompt(promptContext), promptContext.delegationNote].filter(Boolean).join("\n\n");
       }
       const config = meta.agents?.[agent.id] || {};
+      const roleInstructions = presetRoleInstructions(config, options.getAgentPresets?.());
+      if (promptContext && roleInstructions) {
+        promptContext = { ...promptContext, roleInstructions };
+        prompt = [buildAgentPrompt(promptContext), promptContext.delegationNote].filter(Boolean).join("\n\n");
+      }
+      // A retry cannot opt in, and a setting revoked after queuing takes effect immediately.
+      const currentApproval = current => runApproval(current, agent, normalizeGeneralSettings(options.getGeneralSettings?.()).defaultToolApproval);
+      const approval = currentApproval(meta);
+      const allowAutomaticEdits = approval === "auto" && autoApprove;
+      const fullAccess = approval === "full";
       const attachmentsDir = services.store.attachmentsDir(sessionId);
       const enriched = (attachments || []).map((attachment) => ({
         ...attachment,
@@ -84,7 +97,7 @@ function createChatRunService({
             : null,
           permissionMode,
           workspace: permissionMode === "chat" ? null : meta.workspace || null,
-          autoApprove: permissionMode === "workspace-write" && Boolean(config.autoApprove || autoApprove),
+          autoApprove: allowAutomaticEdits,
           emitEvent,
           onCommandApproval,
         });
@@ -111,7 +124,8 @@ function createChatRunService({
         chatCwd: services.store.runtimeChatDir(),
         attachmentsDir,
         outputFile,
-        autoApprove: (meta.permissionMode || "chat") === "workspace-write" && Boolean(config.autoApprove || autoApprove),
+        autoApprove: allowAutomaticEdits,
+        fullAccess,
       };
       const invocation = buildAgentInvocation(invocationInput);
       if (!invocation.ok) {
@@ -152,6 +166,9 @@ function createChatRunService({
           if (promptContext?.memorySnapshot && !memoryScopeMatches(services.store.readMeta(sessionId), promptContext.memorySnapshot)) {
             throw new Error(uiText("스레드의 프로젝트가 바뀌었어요."));
           }
+          if ((fullAccess || allowAutomaticEdits) && currentApproval(services.store.readMeta(sessionId)) !== approval) {
+            throw new Error(uiText("도구 승인 설정이 변경됐어요. 다시 보내 주세요."));
+          }
           const service = config.profileKey ? accountService(providerId) : null;
           const account = service?.prepare(config.profileKey);
           const env = account?.env || options.env || process.env;
@@ -165,6 +182,7 @@ function createChatRunService({
             const scope = {
               providerId, profileKey: config.profileKey || null, activeKey, home,
               cwd: invocation.cwd, permissionMode, autoApprove: invocationInput.autoApprove,
+              ...(fullAccess && { fullAccess: true }),
             };
             const { models, efforts } = collectLegacyScopeCandidates(
               services.store.transcriptPath(sessionId), agent, record, config
@@ -234,6 +252,8 @@ function createChatRunService({
           const processRun = runAgentProcess({
             commandPath: record.commandPath,
             liveCodex: providerId === "codex",
+            autoApprove: invocationInput.autoApprove,
+            fullAccess,
             onCommandApproval,
             needsShell: record.needsShell,
             argv: runtime ? [...continuedInvocation.argv, ...accountArgv, ...(account ? FILE_AUTH_ARGS : []), ...runtime.argv]

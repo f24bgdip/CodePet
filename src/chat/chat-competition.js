@@ -61,7 +61,7 @@ function createCompetition({ store, getRoom, busy, locked, assertActive, workDet
           mainAgentIds: [agent.id],
           mainAgentId: agent.id,
           // A parent thread's approval exception does not extend to a new checkout.
-          agents: { [agent.id]: { ...parent.agents?.[agent.id], enabled: true, autoApprove: false } },
+          agents: { [agent.id]: { ...parent.agents?.[agent.id], enabled: true, toolApproval: "manual", autoApprove: false } },
         });
         locked.add(child.id);
         const state = { id: child.id };

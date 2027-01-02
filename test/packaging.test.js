@@ -93,21 +93,28 @@ test("영문·한국어 README가 저장소·권한·첨부·AGY 구분을 함�
   assert.match(readmeKo, /CLI 자격 증명을 채팅 저장소에 복사하지 않으며/);
 });
 
-test("위험 우회 플래그는 명시적 자동 승인 경로에만 있다", () => {
+test("native full-access options are centralized and cannot be selected by automatic approval", () => {
+  const { buildAgentInvocation } = require("../src/chat/chat-argv");
+  const { FULL_ACCESS_OPTIONS } = require("../src/chat/tool-approval");
+  for (const [id, flag] of Object.entries(FULL_ACCESS_OPTIONS)) {
+    const provider = { id, status: "cli", version: "2.1.354", catalogStatus: "ready", modelOptions: [{ id: "fixture" }], permissions: { "workspace-write": { supported: true } } };
+    for (const autoApprove of [false, true]) {
+      const result = buildAgentInvocation({ provider, permissionMode: "workspace-write", workspace: ROOT, chatCwd: ROOT, autoApprove });
+      assert.equal(result.ok, true, result.error);
+      assert.ok(!result.argv.includes(flag));
+    }
+  }
   const targets = [
     "src/chat/chat-argv.js",
     "src/chat/chat-ipc.js",
     "src/chat/chat-agent-runner.js",
+    "src/chat/chat-codex-live.js",
+    "src/chat/chat-run-service.js",
     "src/providers/provider-capabilities.js",
   ];
   for (const target of targets) {
     const source = fs.readFileSync(path.join(ROOT, target), "utf8");
-    if (target === "src/chat/chat-argv.js") {
-      assert.match(source, /autoApprove/);
-      assert.match(source, /permissionMode !== "workspace-write"/);
-    } else {
-      assert.ok(!source.includes('"--dangerously') && !source.includes("'--dangerously"));
-    }
+    assert.doesNotMatch(source, /--dangerously-|["'](?:danger-full-access|bypassPermissions)["']/, target);
   }
 });
 

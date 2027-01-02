@@ -299,6 +299,11 @@ test("즉시 저장은 실패 시 이전 값으로 복구하고 연속 변경에
   assert.equal(elements.get("#default-permission-mode").value, "workspace-write");
 });
 
+test("participant settings stay with the registered agents and presets", () => {
+  assert.doesNotMatch(settingsHtml, /id="default-(?:main-agent|additional-agents)"/);
+  assert.match(settingsHtml, /id="chat-pets"[\s\S]*id="add-team-member"[\s\S]*id="agent-presets"/);
+});
+
 test("에이전트 탭의 환경 진단·CLI 다시 탐지는 document 이벤트 규약과 미응답 처리를 따른다", async () => {
   const makeButton = (label) => ({
     textContent: label,

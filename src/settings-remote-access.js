@@ -255,7 +255,8 @@
         const copy = el("div", "remote-pairing-copy");
         copy.append(
           el("strong", "", uiText("기기 짝짓기")),
-          el("small", "", uiText("QR 코드나 8자리 일회용 코드로 폰과 PC를 연결해요."))
+          el("small", "", uiText("QR 코드나 8자리 일회용 코드로 폰과 PC를 연결해요.")),
+          el("small", "", uiText("연결한 기기에서 에이전트에 전체 권한을 줄 수 있어요. 신뢰하는 기기만 연결하세요."))
         );
         const startBtn = el("button", "button button-compact button-primary remote-start-pairing-btn", uiText("새 기기 연결 (QR)"));
         startBtn.type = "button";
@@ -351,14 +352,38 @@
         copy.append(el("small", "", lastSeen
           ? uiText`최근 접속: ${formatDateTime(lastSeen)}`
           : uiText("접속 기록 없음")));
-        if (typeof api?.setAutoApproveAccess === "function") {
+        if (typeof api?.setToolApprovalAccess === "function") {
+          const label = el("label", "remote-device-access");
+          const select = el("select", "compact-select");
+          const saved = device.canEnableFullAccess ? "full" : device.canEnableAutoApprove ? "auto" : "manual";
+          for (const [mode, text] of Object.entries(globalThis.codepetToolApproval.labels(uiText))) {
+            select.append(new Option(text, mode));
+          }
+          select.value = saved;
+          select.disabled = busy || status.readOnly || revokingIds.has(device.id);
+          select.addEventListener("change", async () => {
+            const mode = select.value;
+            select.disabled = true;
+            try {
+              if (mode !== "manual" && !await globalThis.codepetDialog.confirm(
+                uiText`${device.name}에서 설정할 수 있는 도구 승인 범위를 변경할까요?` + "\n" +
+                globalThis.codepetToolApproval.description(uiText, mode),
+                { confirmLabel: globalThis.codepetToolApproval.labels(uiText)[mode] }
+              )) { select.value = saved; return; }
+              await runDeviceAction(device.id, () => api.setToolApprovalAccess(device.id, mode));
+            } finally { select.disabled = busy || status.readOnly || revokingIds.has(device.id); }
+          });
+          label.append(el("span", "", uiText("허용할 도구 승인 범위")), select);
+          copy.append(label);
+        } else if (typeof api?.setAutoApproveAccess === "function") {
           const label = el("label", "remote-device-access");
           const allow = el("input", "remote-device-approval");
           allow.type = "checkbox";
           allow.checked = device.canEnableAutoApprove === true;
           allow.disabled = busy || status.readOnly || revokingIds.has(device.id);
           allow.addEventListener("change", async () => {
-            if (allow.checked && !(await globalThis.codepetDialog.confirm(uiText`${device.name}에서 도구 자동 승인을 켤 수 있도록 허용할까요?\n이 기기에서 수정 권한이 있는 방의 에이전트가 명령 실행과 파일 변경을 개별 확인 없이 진행하도록 설정할 수 있습니다.`))) {
+            if (allow.checked && !(await globalThis.codepetDialog.confirm(uiText`${device.name}에서 쓰기 권한이 있는 방의 도구 자동 승인을 켤 수 있도록 허용할까요?`
+              + "\n" + uiText("작업 폴더 안에서 CLI가 허용하는 편집과 명령을 자동으로 진행합니다. 추가 권한은 따로 확인합니다.")))) {
               allow.checked = false;
               return;
             }

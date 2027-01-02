@@ -26,6 +26,13 @@ function cleanName(value) {
   return String(value || "").replace(/[\x00-\x1f\x7f]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "Phone";
 }
 
+// Pairing lets the user choose a mode. It does not select a mode for any agent.
+// Older clients stored only the auto-approval switch, never a full-access limit.
+function toolApprovalAccess(device) {
+  const canEnableAutoApprove = device.canEnableAutoApprove !== false;
+  return { canEnableAutoApprove, canEnableFullAccess: canEnableAutoApprove && device.canEnableFullAccess !== false };
+}
+
 function newCode() {
   const bytes = randomBytes(CODE_LENGTH);
   let code = "";
@@ -112,6 +119,7 @@ class RemoteAuth {
       name: cleanName(deviceName),
       tokenHash: hashToken(token),
       ...(installationHash ? { pairingKeyHash: installationHash } : {}),
+      ...(prior && toolApprovalAccess(prior)),
       createdAt: now,
       lastSeenAt: now,
     };
@@ -138,12 +146,14 @@ class RemoteAuth {
       device.lastSeenAt = now;
       try { this.save(); } catch {}
     }
-    return { id: device.id, name: device.name, ...(device.canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: device.canEnableAutoApprove === true };
+    return { id: device.id, name: device.name, ...(device.canManageHost === true ? { canManageHost: true } : {}),
+      ...toolApprovalAccess(device) };
   }
 
   listDevices() {
-    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canEnableAutoApprove, canManageHost }) =>
-      ({ id, name, createdAt, lastSeenAt, ...(canManageHost === true ? { canManageHost: true } : {}), canEnableAutoApprove: canEnableAutoApprove === true }));
+    return this.state.devices.map(({ id, name, createdAt, lastSeenAt, canManageHost, ...device }) =>
+      ({ id, name, createdAt, lastSeenAt, ...(canManageHost === true ? { canManageHost: true } : {}),
+        ...toolApprovalAccess(device) }));
   }
 
   // Only the local settings window can grant this. A new pairing starts without it.
@@ -152,12 +162,21 @@ class RemoteAuth {
   }
 
   setAutoApproveAccess(deviceId, enabled) {
-    return this.setDeviceFlag(deviceId, enabled, "canEnableAutoApprove");
+    return typeof enabled === "boolean" && this.setToolApprovalAccess(deviceId, enabled ? "auto" : "manual");
+  }
+
+  setToolApprovalAccess(deviceId, mode) {
+    if (!["manual", "auto", "full"].includes(mode)) return false;
+    return this.updateDevice(deviceId, { canEnableAutoApprove: mode !== "manual", canEnableFullAccess: mode === "full" });
   }
 
   setDeviceFlag(deviceId, enabled, flag) {
-    if (this.readOnly() || typeof enabled !== "boolean" || !this.state.devices.some(d => d.id === deviceId)) return false;
-    const devices = this.state.devices.map(d => d.id === deviceId ? { ...d, [flag]: enabled } : d);
+    return typeof enabled === "boolean" && this.updateDevice(deviceId, { [flag]: enabled });
+  }
+
+  updateDevice(deviceId, patch) {
+    if (this.readOnly() || !this.state.devices.some(d => d.id === deviceId)) return false;
+    const devices = this.state.devices.map(d => d.id === deviceId ? { ...d, ...patch } : d);
     const next = { ...this.state, devices };
     this.save(next);
     this.state = next;
