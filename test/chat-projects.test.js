@@ -168,6 +168,10 @@ test("new independent desktop threads use the default folder and fall back to ch
   assert.equal(independent.session.meta.worktree, undefined);
   assert.equal(independent.workspaceNotice, undefined);
 
+  const assigned = await invoke("sessions:set-project", { sessionId: independent.activeSessionId, projectId: project.id });
+  assert.equal(assigned.meta.workspace, workspace);
+  assert.equal(assigned.meta.permissionMode, "workspace-write");
+
   settings.defaultPermissionMode = "chat";
   const chatOnly = await invoke("sessions:create");
   assert.equal(chatOnly.session.meta.workspace, null);
@@ -177,6 +181,9 @@ test("new independent desktop threads use the default folder and fall back to ch
   const readable = await invoke("sessions:create");
   assert.equal(readable.session.meta.workspace, defaultWorkspacePath);
   assert.equal(readable.session.meta.permissionMode, "workspace-read");
+  settings.defaultPermissionMode = "workspace-write";
+  const assignedRead = await invoke("sessions:set-project", { sessionId: readable.activeSessionId, projectId: project.id });
+  assert.equal(assignedRead.meta.permissionMode, "workspace-read");
 
   fs.rmdirSync(defaultWorkspacePath);
   const unavailable = await invoke("sessions:create");

@@ -82,9 +82,9 @@ function createChatProjectWorkspace({
     updateThreadWorkspace(sessionId, { workspace: defaultWorkspacePath, permissionMode: defaultPermissionMode }, context);
   }
 
-  async function setInitialProjectWorkspace(sessionId, projectId, context) {
+  async function setInitialProjectWorkspace(sessionId, projectId, context, { permissionMode } = {}) {
     const defaults = generalSettings();
-    const patch = { projectId, workspace: null, permissionMode: projectId ? defaults.defaultPermissionMode : "chat" };
+    const patch = { projectId, workspace: null, permissionMode: projectId ? permissionMode ?? defaults.defaultPermissionMode : "chat" };
     if (!projectId || defaults.defaultWorkspaceMode === "local") return updateThreadWorkspace(sessionId, patch, context);
     const project = requireProject(projectId);
     workspaceJobs.add(sessionId);

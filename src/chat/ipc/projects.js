@@ -77,8 +77,12 @@ function registerProjectsIpc({
     }
     let result;
     if (isEmptyThread(sessionId)) {
-      result = projectId && !meta.workspace
-        ? await setInitialProjectWorkspace(sessionId, projectId, context)
+      const hasDefaultWorkspace = !context && meta.projectId === null && meta.workspace
+        && meta.workspace === generalSettings().defaultWorkspacePath;
+      result = projectId && (!meta.workspace || hasDefaultWorkspace)
+        ? await setInitialProjectWorkspace(sessionId, projectId, context, {
+          permissionMode: hasDefaultWorkspace ? meta.permissionMode : undefined,
+        })
         : updateThreadWorkspace(sessionId, { projectId, workspace: null, permissionMode: "chat" }, context);
     } else {
       const patch = projectId !== null
